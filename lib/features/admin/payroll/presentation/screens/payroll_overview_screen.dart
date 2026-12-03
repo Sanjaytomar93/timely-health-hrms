@@ -7,6 +7,7 @@ import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
+import 'package:timelay_health/features/admin/payroll/data/datasources/bulk_payroll_remote_datasource.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/models/payroll_overview_ui.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/employee_bottom_nav.dart';
@@ -23,24 +24,39 @@ class PayrollOverviewScreen extends StatefulWidget {
 class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final BulkPayrollRemoteDataSource _remote = BulkPayrollRemoteDataSource();
 
   late PayrollOverviewUi _ui;
   late List<EmployeePayrollRecord> _records;
   bool _ready = false;
 
-  String _monthFilter = 'Nov 2026';
+  late String _monthFilter;
   String _deptFilter = 'All Depts';
   String _statusFilter = 'ALL'; // ALL, ACTIVE, INACTIVE
 
+  int _visibleCount = 15;
+  bool _isLoadingMore = false;
+
   String get _statusFilterLabel {
+    final allCount = _ui.allStats.totalEmployees > 0
+        ? _ui.allStats.totalEmployees
+        : _records.length;
+    final activeCount = _ui.activeStats.totalEmployees > 0
+        ? _ui.activeStats.totalEmployees
+        : _records.where((r) => r.status != 'NA').length;
+    final inactiveCount = _ui.inactiveStats.totalEmployees > 0
+        ? _ui.inactiveStats.totalEmployees
+        : _records.where((r) => r.status == 'NA').length;
+
     switch (_statusFilter) {
       case 'ACTIVE':
-        return 'Active (25)';
+        return 'Active ($activeCount)';
       case 'INACTIVE':
-        return 'Inactive (40)';
+        return 'Inactive ($inactiveCount)';
       case 'ALL':
       default:
-        return 'All (65)';
+        return 'All ($allCount)';
     }
   }
 
@@ -56,28 +72,138 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
     'Sales',
   ];
 
-  static const months = <String>[
-    'Nov 2026',
-    'Oct 2026',
-    'Sep 2026',
-    'Aug 2026',
-    'Jul 2026',
-    'Jun 2026',
+  List<String> get _departmentOptions {
+    final set = <String>{...departments};
+    if (_ui.departments.isNotEmpty) {
+      set.addAll(_ui.departments);
+    }
+    for (final r in _records) {
+      if (r.department.isNotEmpty && r.department != '-') {
+        set.add(r.department);
+      }
+    }
+    return set.toList();
+  }
+
+  static const _monthShortNames = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
+
+  static String _formatMonthLabel(DateTime dt) =>
+      '${_monthShortNames[dt.month - 1]} ${dt.year}';
+
+  static List<String> get months {
+    final now = DateTime.now();
+    return List.generate(12, (i) {
+      final d = DateTime(now.year, now.month - i, 1);
+      return _formatMonthLabel(d);
+    });
+  }
+
+  static String _labelToMonthKey(String label) {
+    final parts = label.trim().split(RegExp(r'\s+'));
+    if (parts.length != 2) {
+      final now = DateTime.now();
+      return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    }
+    const monthMap = {
+      'jan': '01', 'january': '01',
+      'feb': '02', 'february': '02',
+      'mar': '03', 'march': '03',
+      'apr': '04', 'april': '04',
+      'may': '05',
+      'jun': '06', 'june': '06',
+      'jul': '07', 'july': '07',
+      'aug': '08', 'august': '08',
+      'sep': '09', 'september': '09',
+      'oct': '10', 'october': '10',
+      'nov': '11', 'november': '11',
+      'dec': '12', 'december': '12',
+    };
+    final m = monthMap[parts[0].toLowerCase()] ??
+        DateTime.now().month.toString().padLeft(2, '0');
+    final y = parts[1];
+    return '$y-$m';
+  }
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
+    _monthFilter = _formatMonthLabel(DateTime.now());
     _ui = PayrollOverviewUi.sample();
     _records = List.from(_ui.records);
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
-      setState(() => _ready = true);
+    _loadPayroll(_monthFilter);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final maxScroll = _scrollController.position.maxScrollExtent;
+    final currentScroll = _scrollController.position.pixels;
+    if (currentScroll >= maxScroll - 250) {
+      _loadMore();
+    }
+  }
+
+  void _loadMore() {
+    final total = _filteredRecords.length;
+    if (_visibleCount >= total || _isLoadingMore) return;
+
+    setState(() => _isLoadingMore = true);
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (mounted) {
+        setState(() {
+          _visibleCount += 15;
+          _isLoadingMore = false;
+        });
+      }
     });
+  }
+
+  Future<void> _loadPayroll([String? monthLabel]) async {
+    final mLabel = monthLabel ?? _monthFilter;
+    final monthKey = _labelToMonthKey(mLabel);
+    setState(() {
+      _ready = false;
+      _visibleCount = 15;
+    });
+
+    try {
+      final json = await _remote.getBulkPayroll(month: monthKey);
+      if (!mounted) return;
+      final parsed = PayrollOverviewUi.fromBulkPayrollJson(json);
+      setState(() {
+        _ui = parsed;
+        _records = parsed.records;
+        _monthFilter = mLabel;
+        _ready = true;
+        _visibleCount = 15;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _monthFilter = mLabel;
+        _ready = true;
+        _visibleCount = 15;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -253,8 +379,8 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
         );
       },
     );
-    if (picked != null) {
-      setState(() => _monthFilter = picked);
+    if (picked != null && picked != _monthFilter) {
+      _loadPayroll(picked);
     }
   }
 
@@ -267,7 +393,7 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
         var query = '';
         return StatefulBuilder(
           builder: (ctx, setSheet) {
-            final filtered = departments
+            final filtered = _departmentOptions
                 .where((e) => e.toLowerCase().contains(query.toLowerCase()))
                 .toList();
 
@@ -384,7 +510,7 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
                       child: ListView.separated(
                         shrinkWrap: true,
                         itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (ctx, i) {
                           final dept = filtered[i];
                           final isSelected = dept == _deptFilter;
@@ -475,16 +601,29 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
     },
   );
   if (picked != null) {
-    setState(() => _deptFilter = picked);
+    setState(() {
+      _deptFilter = picked;
+      _visibleCount = 15;
+    });
   }
 }
 
   Future<void> _pickStatusSheet() async {
+    final allCount = _ui.allStats.totalEmployees > 0
+        ? _ui.allStats.totalEmployees
+        : _records.length;
+    final activeCount = _ui.activeStats.totalEmployees > 0
+        ? _ui.activeStats.totalEmployees
+        : _records.where((r) => r.status != 'NA').length;
+    final inactiveCount = _ui.inactiveStats.totalEmployees > 0
+        ? _ui.inactiveStats.totalEmployees
+        : _records.where((r) => r.status == 'NA').length;
+
     final options = [
       {
         'id': 'ALL',
         'label': 'All Employees',
-        'count': '65 Staff Records',
+        'count': '$allCount Staff Records',
         'icon': Icons.group_outlined,
         'color': const Color(0xFF6366F1),
         'tint': const Color(0xFFEEF2FF),
@@ -492,7 +631,7 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
       {
         'id': 'ACTIVE',
         'label': 'Active Employees',
-        'count': '25 Active Staff',
+        'count': '$activeCount Active Staff',
         'icon': Icons.check_circle_outline_rounded,
         'color': const Color(0xFF10B981),
         'tint': const Color(0xFFECFDF5),
@@ -500,7 +639,7 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
       {
         'id': 'INACTIVE',
         'label': 'Inactive / On-Hold',
-        'count': '40 Clearance Req.',
+        'count': '$inactiveCount Clearance Req.',
         'icon': Icons.pause_circle_outline_rounded,
         'color': const Color(0xFFEF4444),
         'tint': const Color(0xFFFEF2F2),
@@ -680,13 +819,17 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
       },
     );
     if (picked != null) {
-      setState(() => _statusFilter = picked);
+      setState(() {
+        _statusFilter = picked;
+        _visibleCount = 15;
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final list = _filteredRecords;
+    final displayedList = list.take(_visibleCount).toList();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: PortalSystemUi.darkStatusBar,
@@ -708,11 +851,12 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
                 child: !_ready
                     ? const AdminListShimmer(statCount: 4, cardCount: 5)
                     : ListView(
+                  controller: _scrollController,
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                   children: [
                     _PayrollSearchField(
                       controller: _searchCtrl,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => setState(() => _visibleCount = 15),
                     ),
                     const SizedBox(height: 10),
 
@@ -725,27 +869,51 @@ class _PayrollOverviewScreenState extends State<PayrollOverviewScreen> {
                       onMonthTap: _pickMonthSheet,
                       onDeptTap: _pickDepartmentSheet,
                       onStatusTap: _pickStatusSheet,
-                      onClearDept: () => setState(() => _deptFilter = 'All Depts'),
-                      onClearStatus: () => setState(() => _statusFilter = 'ALL'),
+                      onClearDept: () => setState(() {
+                        _deptFilter = 'All Depts';
+                        _visibleCount = 15;
+                      }),
+                      onClearStatus: () => setState(() {
+                        _statusFilter = 'ALL';
+                        _visibleCount = 15;
+                      }),
                       onClearAll: () => setState(() {
                         _deptFilter = 'All Depts';
                         _statusFilter = 'ALL';
+                        _visibleCount = 15;
                       }),
                     ),
                     const SizedBox(height: 12),
 
-                    const _PayrollStatsGrid(),
+                    _PayrollStatsGrid(
+                      stats: _ui.statsForTab(_statusFilter),
+                    ),
                     const SizedBox(height: 14),
 
-                    _PayrollAnalyticsCard(
+                    _PayrollStatusCard(
+                      stats: _ui.statsForTab(_statusFilter),
                       selectedMonth: _monthFilter,
                       onMonthTap: _pickMonthSheet,
+                    ),
+                    const SizedBox(height: 14),
+
+                    _GrossVsNetCard(
+                      deptBars: _ui.deptBarsForTab(_statusFilter),
+                    ),
+                    const SizedBox(height: 14),
+
+                    _DepartmentDisbursementCard(
+                      stats: _ui.statsForTab(_statusFilter),
+                      progressItems: _ui.progressItemsForTab(_statusFilter),
                     ),
                     const SizedBox(height: 18),
 
                     _EmployeePayrollSection(
-                      records: list,
-                      totalCount: _records.length,
+                      records: displayedList,
+                      displayedCount: displayedList.length,
+                      totalFilteredCount: list.length,
+                      isLoadingMore: _isLoadingMore,
+                      onLoadMore: _loadMore,
                     ),
                   ],
                 ),
@@ -1095,39 +1263,44 @@ class _Chip extends StatelessWidget {
 }
 
 class _PayrollStatsGrid extends StatelessWidget {
-  const _PayrollStatsGrid();
+  const _PayrollStatsGrid({
+    required this.stats,
+  });
+
+  final PayrollDashboardStats stats;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _StatCard(
                 title: 'TOTAL EMPLOYEES',
-                value: '26',
+                value: '${stats.totalEmployees}',
                 badgeText: 'Active',
-                badgeBg: Color(0xFFDCFCE7),
-                badgeColor: Color(0xFF15803D),
-                subtitle: 'All 65 • Active 26',
+                badgeBg: const Color(0xFFDCFCE7),
+                badgeColor: const Color(0xFF15803D),
+                subtitle:
+                    'All ${stats.allEmployees} • Active ${stats.activeEmployees}',
                 icon: Icons.group_outlined,
-                iconColor: Color(0xFF7C3AED),
-                iconBg: Color(0xFFF5F3FF),
+                iconColor: const Color(0xFF7C3AED),
+                iconBg: const Color(0xFFF5F3FF),
               ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: _StatCard(
                 title: 'SALARY PAID',
-                value: '0',
-                badgeText: '0.0%',
-                badgeBg: Color(0xFFDCFCE7),
-                badgeColor: Color(0xFF16A34A),
-                subtitle: '0 records cleared',
+                value: '${stats.paidCount}',
+                badgeText: '${stats.completedPct.toStringAsFixed(1)}%',
+                badgeBg: const Color(0xFFDCFCE7),
+                badgeColor: const Color(0xFF16A34A),
+                subtitle: '${stats.paidCount} records cleared',
                 icon: Icons.check_rounded,
-                iconColor: Color(0xFF16A34A),
-                iconBg: Color(0xFFDCFCE7),
+                iconColor: const Color(0xFF16A34A),
+                iconBg: const Color(0xFFDCFCE7),
               ),
             ),
           ],
@@ -1135,32 +1308,32 @@ class _PayrollStatsGrid extends StatelessWidget {
         const SizedBox(height: 8),
 
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _StatCard(
                 title: 'SALARY PENDING',
-                value: '0',
-                badgeText: '0.0%',
-                badgeBg: Color(0xFFFEF3C7),
-                badgeColor: Color(0xFFD97706),
+                value: '${stats.pendingCount}',
+                badgeText: '${stats.inProgressPct.toStringAsFixed(1)}%',
+                badgeBg: const Color(0xFFFEF3C7),
+                badgeColor: const Color(0xFFD97706),
                 subtitle: 'Awaiting release batch',
                 icon: Icons.access_time_rounded,
-                iconColor: Color(0xFFD97706),
-                iconBg: Color(0xFFFEF3C7),
+                iconColor: const Color(0xFFD97706),
+                iconBg: const Color(0xFFFEF3C7),
               ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: _StatCard(
                 title: 'ON HOLD / INACTIVE',
-                value: '6',
-                badgeText: '23.1%',
-                badgeBg: Color(0xFFDBEAFE),
-                badgeColor: Color(0xFF2563EB),
+                value: '${stats.onHoldCount}',
+                badgeText: '${stats.notStartedPct.toStringAsFixed(1)}%',
+                badgeBg: const Color(0xFFDBEAFE),
+                badgeColor: const Color(0xFF2563EB),
                 subtitle: 'Clearance verification req.',
                 icon: Icons.pause_circle_outline_rounded,
-                iconColor: Color(0xFF2563EB),
-                iconBg: Color(0xFFDBEAFE),
+                iconColor: const Color(0xFF2563EB),
+                iconBg: const Color(0xFFDBEAFE),
               ),
             ),
           ],
@@ -1168,29 +1341,29 @@ class _PayrollStatsGrid extends StatelessWidget {
         const SizedBox(height: 8),
 
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _StatCard(
                 title: 'WITH DEDUCTIONS',
-                value: '20',
-                badgeText: '76.9%',
-                badgeBg: Color(0xFFFEE2E2),
-                badgeColor: Color(0xFFDC2626),
+                value: '${stats.withDeductionsCount}',
+                badgeText: '${stats.delayedPct.toStringAsFixed(1)}%',
+                badgeBg: const Color(0xFFFEE2E2),
+                badgeColor: const Color(0xFFDC2626),
                 subtitle: 'LOP & deductions',
                 icon: Icons.warning_amber_rounded,
-                iconColor: Color(0xFFDC2626),
-                iconBg: Color(0xFFFEE2E2),
+                iconColor: const Color(0xFFDC2626),
+                iconBg: const Color(0xFFFEE2E2),
               ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: _StatCard(
                 title: 'GROSS PAYROLL',
-                value: '₹2,12,208',
-                subtitle: '6 Active Depts',
+                value: PayrollOverviewUi.formatInr(stats.totalGrossPayroll),
+                subtitle: '${stats.activeDepartmentsCount} Active Depts',
                 icon: Icons.payments_outlined,
-                iconColor: Color(0xFF059669),
-                iconBg: Color(0xFFECFDF5),
+                iconColor: const Color(0xFF059669),
+                iconBg: const Color(0xFFECFDF5),
               ),
             ),
           ],
@@ -1198,28 +1371,31 @@ class _PayrollStatsGrid extends StatelessWidget {
         const SizedBox(height: 8),
 
         Row(
-          children: const [
+          children: [
             Expanded(
               child: _StatCard(
                 title: 'NET DISBURSED',
-                value: '₹0',
-                subtitle: 'Pending release',
+                value: PayrollOverviewUi.formatInr(stats.totalPaidAmount),
+                subtitle: stats.totalPendingAmount > 0
+                    ? 'Pending release'
+                    : 'Fully disbursed',
                 icon: Icons.credit_card_rounded,
-                iconColor: Color(0xFF6366F1),
-                iconBg: Color(0xFFEEF2FF),
+                iconColor: const Color(0xFF6366F1),
+                iconBg: const Color(0xFFEEF2FF),
               ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: _StatCard(
                 title: 'DISBURSEMENT %',
-                value: '0.0%',
+                value: '${stats.budgetUtilization.toStringAsFixed(1)}%',
                 hasValueDot: true,
-                valueDotColor: Color(0xFF10B981),
-                subtitle: 'Clearance: 0.0%',
+                valueDotColor: const Color(0xFF10B981),
+                subtitle:
+                    'Clearance: ${stats.budgetUtilization.toStringAsFixed(1)}%',
                 icon: Icons.percent_rounded,
-                iconColor: Color(0xFF64748B),
-                iconBg: Color(0xFFF1F5F9),
+                iconColor: const Color(0xFF64748B),
+                iconBg: const Color(0xFFF1F5F9),
               ),
             ),
           ],
@@ -1368,27 +1544,54 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _PayrollAnalyticsCard extends StatelessWidget {
-  const _PayrollAnalyticsCard({
+class _PayrollStatusCard extends StatelessWidget {
+  const _PayrollStatusCard({
+    required this.stats,
     required this.selectedMonth,
     required this.onMonthTap,
   });
 
+  final PayrollDashboardStats stats;
   final String selectedMonth;
   final VoidCallback onMonthTap;
 
   @override
   Widget build(BuildContext context) {
+    final clearanceStr = '${stats.completedPct.toStringAsFixed(1)}%';
+
+    final sections = <_ChartSection>[
+      if (stats.completedPct > 0)
+        _ChartSection(
+          percentage: stats.completedPct,
+          color: const Color(0xFF10B981),
+        ),
+      if (stats.delayedPct > 0)
+        _ChartSection(
+          percentage: stats.delayedPct,
+          color: const Color(0xFFEF4444),
+        ),
+      if (stats.inProgressPct > 0)
+        _ChartSection(
+          percentage: stats.inProgressPct,
+          color: const Color(0xFFF59E0B),
+        ),
+      if (stats.notStartedPct > 0)
+        _ChartSection(
+          percentage: stats.notStartedPct,
+          color: const Color(0xFF3B82F6),
+        ),
+    ];
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: PortalColors.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 8,
+            blurRadius: 6,
             offset: const Offset(0, 2),
           ),
         ],
@@ -1396,366 +1599,692 @@ class _PayrollAnalyticsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildPayrollStatusSection(),
-
-          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.donut_large_rounded,
+                      size: 17,
+                      color: Color(0xFF10B981),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PAYROLL STATUS',
+                        style: portalText(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF0F172A),
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      RichText(
+                        text: TextSpan(
+                          style: portalText(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFF64748B),
+                          ),
+                          children: [
+                            const TextSpan(text: 'Disbursed Clearance: '),
+                            TextSpan(
+                              text: clearanceStr,
+                              style: portalText(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF10B981),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              GestureDetector(
+                onTap: onMonthTap,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        selectedMonth,
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF475569),
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      const Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 16,
+                        color: Color(0xFF475569),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           const Divider(
             height: 1,
             thickness: 1,
             color: Color(0xFFF1F5F9),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
-          _buildGrossVsNetSection(),
+          Row(
+            children: [
+              SizedBox(
+                width: 104,
+                height: 104,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CustomPaint(
+                      size: const Size(104, 104),
+                      painter: _DonutChartPainter(
+                        sections: sections.isEmpty
+                            ? const [
+                                _ChartSection(
+                                  percentage: 100,
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ]
+                            : sections,
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          clearanceStr,
+                          style: portalText(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
+                        Text(
+                          'DISBURSED',
+                          style: portalText(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF64748B),
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
 
-          const SizedBox(height: 20),
-          const Divider(
-            height: 1,
-            thickness: 1,
-            color: Color(0xFFF1F5F9),
+              Expanded(
+                child: Column(
+                  children: [
+                    _LegendRow(
+                      dotColor: const Color(0xFF10B981),
+                      title: 'Salary Paid',
+                      valueText:
+                          '${stats.paidCount} (${stats.completedPct.toStringAsFixed(1)}%)',
+                    ),
+                    const SizedBox(height: 7),
+                    _LegendRow(
+                      dotColor: const Color(0xFFF59E0B),
+                      title: 'Salary Pending',
+                      valueText:
+                          '${stats.pendingCount} (${stats.inProgressPct.toStringAsFixed(1)}%)',
+                    ),
+                    const SizedBox(height: 7),
+                    _LegendRow(
+                      dotColor: const Color(0xFFEF4444),
+                      title: 'With Deductions',
+                      valueText:
+                          '${stats.withDeductionsCount} (${stats.delayedPct.toStringAsFixed(1)}%)',
+                    ),
+                    const SizedBox(height: 7),
+                    _LegendRow(
+                      dotColor: const Color(0xFF3B82F6),
+                      title: 'On Hold / Inactive',
+                      valueText:
+                          '${stats.onHoldCount} (${stats.notStartedPct.toStringAsFixed(1)}%)',
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 18),
-
-          _buildDepartmentDisbursementSection(),
         ],
       ),
     );
   }
+}
 
-  Widget _buildPayrollStatusSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'PAYROLL STATUS',
-                  style: portalText(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                RichText(
-                  text: TextSpan(
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF64748B),
+class _GrossVsNetCard extends StatelessWidget {
+  const _GrossVsNetCard({
+    required this.deptBars,
+  });
+
+  final List<DepartmentPayrollBarData> deptBars;
+
+  @override
+  Widget build(BuildContext context) {
+    final bars = deptBars;
+    const chartAreaHeight = 115.0;
+
+    double maxVal = 120000.0;
+    for (final b in bars) {
+      if (b.budget > maxVal) maxVal = b.budget;
+      if (b.spent > maxVal) maxVal = b.spent;
+    }
+    final yMax = maxVal;
+    final ySteps = [
+      yMax,
+      yMax * 0.75,
+      yMax * 0.5,
+      yMax * 0.25,
+      0.0,
+    ];
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 16, 12, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PortalColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
                     ),
-                    children: [
-                      const TextSpan(text: 'Disbursed Clearance: '),
-                      TextSpan(
-                        text: '0.0%',
-                        style: portalText(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF10B981),
-                        ),
-                      ),
-                    ],
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.bar_chart_rounded,
+                      size: 17,
+                      color: Color(0xFF3B82F6),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            GestureDetector(
-              onTap: onMonthTap,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'GROSS VS NET PAYROLL',
+                    style: portalText(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Gross Payroll (₹)',
+                    style: portalText(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF475569),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3B82F6),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Net Disbursed (₹)',
+                    style: portalText(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF475569),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          if (bars.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
                 child: Text(
-                  selectedMonth,
+                  'No department payroll records available',
                   style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF475569),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF94A3B8),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Divider(
-          height: 1,
-          thickness: 1,
-          color: Color(0xFFF1F5F9),
-        ),
-        const SizedBox(height: 14),
-
-        Row(
-          children: [
+            )
+          else
             SizedBox(
-              width: 104,
-              height: 104,
-              child: Stack(
-                alignment: Alignment.center,
+              height: chartAreaHeight + 26,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CustomPaint(
-                    size: const Size(104, 104),
-                    painter: const _DonutChartPainter(
-                      sections: [
-                        _ChartSection(
-                          percentage: 76.9,
-                          color: Color(0xFFEF4444), // With Deductions
-                        ),
-                        _ChartSection(
-                          percentage: 23.1,
-                          color: Color(0xFF3B82F6), // On Hold / Inactive
-                        ),
+                  // Y-axis labels aligned with chart area & 0 baseline
+                  SizedBox(
+                    width: 24,
+                    height: chartAreaHeight,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final step in ySteps)
+                          Text(
+                            PayrollOverviewUi.formatShort(step),
+                            style: portalText(
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '0.0%',
-                        style: portalText(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                        ),
+                  const SizedBox(width: 4),
+
+                  // Chart area with gridlines & dual bars
+                  Expanded(
+                    child: SizedBox(
+                      height: chartAreaHeight + 26,
+                      child: Stack(
+                        children: [
+                          // Gridlines & 0 Baseline line
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: chartAreaHeight,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                for (var i = 0; i < ySteps.length; i++)
+                                  Container(
+                                    height: i == ySteps.length - 1 ? 1.2 : 1.0,
+                                    color: i == ySteps.length - 1
+                                        ? const Color(0xFFCBD5E1)
+                                        : const Color(0xFFF1F5F9),
+                                  ),
+                              ],
+                            ),
+                          ),
+
+                          // Horizontal scrollable dual bars + department names
+                          Positioned.fill(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(horizontal: 2),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (var i = 0; i < bars.length; i++) ...[
+                                    if (i > 0) const SizedBox(width: 8),
+                                    _VerticalDeptBar(
+                                      data: bars[i],
+                                      maxAmount: yMax,
+                                      chartAreaHeight: chartAreaHeight,
+                                      width: 54,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        'DISBURSED',
-                        style: portalText(
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF64748B),
-                          letterSpacing: 0.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          const SizedBox(height: 14),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Active Departments',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+              Text(
+                '${bars.length} Units',
+                style: portalText(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DepartmentDisbursementCard extends StatelessWidget {
+  const _DepartmentDisbursementCard({
+    required this.stats,
+    required this.progressItems,
+  });
+
+  final PayrollDashboardStats stats;
+  final List<DepartmentProgressItem> progressItems;
+
+  static String _formatDisbursementPercent(double val) {
+    final p = val <= 1.0 && val > 0 ? (val * 100).round() : val.round();
+    return '$p%';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = progressItems;
+    final avgDisbursed = '${stats.budgetUtilization.toStringAsFixed(0)}%';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PortalColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.pie_chart_outline_rounded,
+                      size: 17,
+                      color: Color(0xFF8B5CF6),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'DEPARTMENT DISBURSEMENT (%)',
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Avg $avgDisbursed',
+                  style: portalText(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF7C3AED),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'No department disbursement data',
+                style: portalText(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+            )
+          else ...[
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 7),
+              _DeptDisbursementRow(
+                item: items[i],
+                percentStr: _formatDisbursementPercent(items[i].progress),
+              ),
+            ],
+
+            const SizedBox(height: 8),
+            // Bottom 0% - 100% scale
+            Row(
+              children: [
+                const SizedBox(width: 96),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final tick in ['0%', '25%', '50%', '75%', '100%'])
+                        Text(
+                          tick,
+                          style: portalText(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF94A3B8),
+                          ),
                         ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ],
+
+          const SizedBox(height: 12),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Disbursed Clearance',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+              Text(
+                '${stats.budgetUtilization.toStringAsFixed(1)}%',
+                style: portalText(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF10B981),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeptDisbursementRow extends StatelessWidget {
+  const _DeptDisbursementRow({
+    required this.item,
+    required this.percentStr,
+  });
+
+  final DepartmentProgressItem item;
+  final String percentStr;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (item.progress <= 1.0 && item.progress > 0)
+        ? item.progress
+        : (item.progress / 100.0).clamp(0.0, 1.0);
+    final isFull = progress >= 0.999;
+
+    return Row(
+      children: [
+        // Department Name
+        SizedBox(
+          width: 88,
+          child: Text(
+            item.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: portalText(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF334155),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        // Horizontal Progress Bar
+        Expanded(
+          child: LayoutBuilder(
+            builder: (ctx, constraints) {
+              final fillWidth =
+                  (constraints.maxWidth * progress).clamp(4.0, constraints.maxWidth);
+
+              return Container(
+                height: 7,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  height: 7,
+                  width: fillWidth,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: isFull
+                          ? const [Color(0xFF10B981), Color(0xFF059669)]
+                          : const [Color(0xFF10B981), Color(0xFF34D399)],
+                    ),
+                    borderRadius: BorderRadius.circular(4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.22),
+                        blurRadius: 2,
+                        offset: const Offset(0, 1),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
 
-            Expanded(
-              child: Column(
-                children: const [
-                  _LegendRow(
-                    dotColor: Color(0xFF10B981),
-                    title: 'Salary Paid',
-                    valueText: '0 (0.0%)',
-                  ),
-                  SizedBox(height: 7),
-                  _LegendRow(
-                    dotColor: Color(0xFFF59E0B),
-                    title: 'Salary Pending',
-                    valueText: '0 (0.0%)',
-                  ),
-                  SizedBox(height: 7),
-                  _LegendRow(
-                    dotColor: Color(0xFFEF4444),
-                    title: 'With Deductions',
-                    valueText: '20 (76.9%)',
-                  ),
-                  SizedBox(height: 7),
-                  _LegendRow(
-                    dotColor: Color(0xFF3B82F6),
-                    title: 'On Hold / Inactive',
-                    valueText: '6 (23.1%)',
-                  ),
-                ],
-              ),
+        // Percentage Text
+        SizedBox(
+          width: 32,
+          child: Text(
+            percentStr,
+            textAlign: TextAlign.end,
+            style: portalText(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: isFull
+                  ? const Color(0xFF0F172A)
+                  : const Color(0xFF059669),
             ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGrossVsNetSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'GROSS VS NET PAYROLL',
-                  style: portalText(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Active Departments (6 Units)',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF10B981),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Gross',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF059669),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF3B82F6),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Net (₹0)',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF2563EB),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        const _DepartmentPayrollBar(
-          deptName: 'Developer',
-          grossText: '₹62k',
-          netText: 'Net 0',
-          progress: 1.0,
-        ),
-        const SizedBox(height: 12),
-        const _DepartmentPayrollBar(
-          deptName: 'Consultant',
-          grossText: '₹45k',
-          netText: 'Net 0',
-          progress: 45 / 62,
-        ),
-        const SizedBox(height: 12),
-        const _DepartmentPayrollBar(
-          deptName: 'Medical',
-          grossText: '₹38k',
-          netText: 'Net 0',
-          progress: 38 / 62,
-        ),
-        const SizedBox(height: 12),
-        const _DepartmentPayrollBar(
-          deptName: 'Laboratory Medicine',
-          grossText: '₹32k',
-          netText: 'Net 0',
-          progress: 32 / 62,
-        ),
-        const SizedBox(height: 12),
-        const _DepartmentPayrollBar(
-          deptName: 'Marketing',
-          grossText: '₹19k',
-          netText: 'Net 0',
-          progress: 19 / 62,
-        ),
-        const SizedBox(height: 12),
-        const _DepartmentPayrollBar(
-          deptName: 'Digital Marketing',
-          grossText: '₹16k',
-          netText: 'Net 0',
-          progress: 16 / 62,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDepartmentDisbursementSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'DEPARTMENT DISBURSEMENT (%)',
-              style: portalText(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFF0F172A),
-                letterSpacing: 0.3,
-              ),
-            ),
-            Text(
-              'All 0%',
-              style: portalText(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF94A3B8),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        Row(
-          children: const [
-            Expanded(child: _DeptPercentTile(name: 'Developer', percent: '0%')),
-            SizedBox(width: 8),
-            Expanded(child: _DeptPercentTile(name: 'Consultant', percent: '0%')),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: const [
-            Expanded(child: _DeptPercentTile(name: 'Medical', percent: '0%')),
-            SizedBox(width: 8),
-            Expanded(child: _DeptPercentTile(name: 'Lab Medicine', percent: '0%')),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: const [
-            Expanded(child: _DeptPercentTile(name: 'Marketing', percent: '0%')),
-            SizedBox(width: 8),
-            Expanded(child: _DeptPercentTile(name: 'Digital Marketing', percent: '0%')),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: const [
-            Expanded(child: _DeptPercentTile(name: 'Nursing', percent: '0%')),
-            SizedBox(width: 8),
-            Expanded(child: _DeptPercentTile(name: 'Management', percent: '0%')),
-          ],
+          ),
         ),
       ],
     );
@@ -1811,129 +2340,123 @@ class _LegendRow extends StatelessWidget {
   }
 }
 
-class _DepartmentPayrollBar extends StatelessWidget {
-  const _DepartmentPayrollBar({
-    required this.deptName,
-    required this.grossText,
-    required this.netText,
-    required this.progress,
+class _VerticalDeptBar extends StatelessWidget {
+  const _VerticalDeptBar({
+    required this.data,
+    required this.maxAmount,
+    required this.chartAreaHeight,
+    this.width = 54.0,
   });
 
-  final String deptName;
-  final String grossText;
-  final String netText;
-  final double progress;
+  final DepartmentPayrollBarData data;
+  final double maxAmount;
+  final double chartAreaHeight;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              deptName,
-              style: portalText(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF334155),
-              ),
-            ),
-            RichText(
-              text: TextSpan(
-                style: portalText(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F172A),
-                ),
-                children: [
-                  TextSpan(text: grossText),
-                  TextSpan(
-                    text: ' / $netText',
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final barWidth = constraints.maxWidth * progress.clamp(0.0, 1.0);
-            return Stack(
+    const valueTextHeight = 13.0;
+    const barGap = 3.0;
+    final maxBarHeight = chartAreaHeight - valueTextHeight - barGap;
+
+    final grossHeight = (maxAmount <= 0 || data.budget <= 0)
+        ? 0.0
+        : ((data.budget / maxAmount) * maxBarHeight).clamp(4.0, maxBarHeight);
+    final netHeight = (maxAmount <= 0 || data.spent <= 0)
+        ? 0.0
+        : ((data.spent / maxAmount) * maxBarHeight).clamp(4.0, maxBarHeight);
+
+    return SizedBox(
+      width: width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Upper Area: Values + Bars (Exact height = chartAreaHeight, bars rest on baseline)
+          SizedBox(
+            height: chartAreaHeight,
+            width: width,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Container(
-                  height: 6.5,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(3.5),
-                  ),
+                // Top value labels
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 23,
+                      child: Text(
+                        PayrollOverviewUi.formatShort(data.budget),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    SizedBox(
+                      width: 23,
+                      child: Text(
+                        PayrollOverviewUi.formatShort(data.spent),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF2563EB),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                Container(
-                  height: 6.5,
-                  width: barWidth,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    borderRadius: BorderRadius.circular(3.5),
-                  ),
+                const SizedBox(height: barGap),
+                // Dual Bars (Sitting directly on the 0 baseline line)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      width: 13,
+                      height: grossHeight,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF10B981),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(3)),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    Container(
+                      width: 13,
+                      height: netHeight,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF3B82F6),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(3)),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _DeptPercentTile extends StatelessWidget {
-  const _DeptPercentTile({
-    required this.name,
-    required this.percent,
-  });
-
-  final String name;
-  final String percent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0).withValues(alpha: 0.7),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: portalText(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF475569),
-              ),
             ),
           ),
+
+          // Department name strictly below the 0 baseline
+          const SizedBox(height: 5),
           Text(
-            percent,
+            data.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: portalText(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF0F172A),
+              fontSize: 9.0,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF475569),
             ),
           ),
         ],
@@ -1941,6 +2464,8 @@ class _DeptPercentTile extends StatelessWidget {
     );
   }
 }
+
+
 
 class _DonutChartPainter extends CustomPainter {
   const _DonutChartPainter({
@@ -2005,14 +2530,22 @@ class _ChartSection {
 class _EmployeePayrollSection extends StatelessWidget {
   const _EmployeePayrollSection({
     required this.records,
-    required this.totalCount,
+    required this.displayedCount,
+    required this.totalFilteredCount,
+    required this.isLoadingMore,
+    required this.onLoadMore,
   });
 
   final List<EmployeePayrollRecord> records;
-  final int totalCount;
+  final int displayedCount;
+  final int totalFilteredCount;
+  final bool isLoadingMore;
+  final VoidCallback onLoadMore;
 
   @override
   Widget build(BuildContext context) {
+    final hasMore = displayedCount < totalFilteredCount;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2041,7 +2574,7 @@ class _EmployeePayrollSection extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                '$totalCount Records',
+                'Showing $displayedCount of $totalFilteredCount',
                 style: portalText(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -2055,6 +2588,99 @@ class _EmployeePayrollSection extends StatelessWidget {
         for (final item in records) ...[
           _EmployeePayrollCard(item: item),
           const SizedBox(height: 10),
+        ],
+
+        if (hasMore) ...[
+          const SizedBox(height: 4),
+          if (isLoadingMore)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: PortalColors.brand,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Loading next 15 employees...',
+                    style: portalText(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            InkWell(
+              onTap: onLoadMore,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.expand_more_rounded,
+                        size: 18,
+                        color: PortalColors.brand,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Scroll or Tap to load more (${totalFilteredCount - displayedCount} left)',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: PortalColors.brand,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ] else if (totalFilteredCount > 15) ...[
+          const SizedBox(height: 4),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 14,
+                    color: Color(0xFF10B981),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'All $totalFilteredCount employees loaded',
+                    style: portalText(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ],
     );

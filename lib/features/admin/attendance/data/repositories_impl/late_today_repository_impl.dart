@@ -33,14 +33,21 @@ class LateTodayRepositoryImpl implements LateTodayRepository {
   Future<LateTodayUi> getLateRecords({
     String? date,
     String? month,
+    String? fromDate,
+    String? toDate,
   }) async {
-    final data = await _remote.getLateToday(date: date, month: month);
+    final data = await _remote.getLateToday(
+      date: date,
+      month: month,
+      fromDate: fromDate,
+      toDate: toDate,
+    );
     final empMap = await _getEmployeeMap();
 
     return LateTodayUi.fromJson(
       data,
       employeeMap: empMap,
-      selectedDateString: date,
+      selectedDateString: date ?? fromDate,
     );
   }
 }

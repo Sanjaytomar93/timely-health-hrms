@@ -2,12 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_invoice_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_prescription_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_prescription_upload_sheet.dart';
 
-Future<void> showOpPatientActionsSheet({
+const _rxTeal = Color(0xFF0F766E);
+
+Future<OpWalkinPatientUi?> showOpPatientActionsSheet({
   required BuildContext context,
   required OpWalkinPatientUi patient,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<OpWalkinPatientUi>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
@@ -36,6 +41,30 @@ class OpPatientActionsSheet extends StatelessWidget {
         duration: const Duration(seconds: 1),
       ),
     );
+  }
+
+  Future<void> _generateBill(BuildContext context) async {
+    final updated = await showOpInvoiceSheet(
+      context: context,
+      patient: patient,
+    );
+    if (!context.mounted) return;
+    Navigator.pop(context, updated);
+  }
+
+  Future<void> _openPrescription(BuildContext context) async {
+    await showOpPrescriptionSheet(context: context, patient: patient);
+    if (!context.mounted) return;
+    Navigator.pop(context);
+  }
+
+  Future<void> _uploadPrescription(BuildContext context) async {
+    final updated = await showOpPrescriptionUploadSheet(
+      context: context,
+      patient: patient,
+    );
+    if (!context.mounted) return;
+    Navigator.pop(context, updated);
   }
 
   @override
@@ -155,11 +184,8 @@ class OpPatientActionsSheet extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _QuickTile(
-                      icon: Icons.medication_liquid_rounded,
-                      label: 'Rx',
-                      color: OpColors.cyan,
-                      onTap: () => _tap(context, 'Prescription'),
+                    child: _RxQuickTile(
+                      onTap: () => _openPrescription(context),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -181,10 +207,28 @@ class OpPatientActionsSheet extends StatelessWidget {
                 children: [
                   _ActionRow(
                     icon: Icons.receipt_long_rounded,
-                    label: 'Generate Bill',
-                    subtitle: 'Print or share invoice',
+                    label: patient.hasInvoice ? 'View Invoice' : 'Generate Bill',
+                    subtitle: patient.hasInvoice
+                        ? 'Open saved invoice PDF'
+                        : 'Print or share invoice',
                     color: OpColors.green,
-                    onTap: () => _tap(context, 'Generate Bill'),
+                    onTap: () => _generateBill(context),
+                  ),
+                  const SizedBox(height: 8),
+                  _ActionRow(
+                    icon: patient.hasPrescription
+                        ? Icons.check_circle_rounded
+                        : Icons.upload_file_rounded,
+                    label: patient.hasPrescription
+                        ? 'View Prescription'
+                        : 'Upload Prescription',
+                    subtitle: patient.hasPrescription
+                        ? 'Open or replace uploaded Rx'
+                        : 'Camera or gallery upload',
+                    color: patient.hasPrescription
+                        ? OpColors.green
+                        : const Color(0xFFE11D48),
+                    onTap: () => _uploadPrescription(context),
                   ),
                   const SizedBox(height: 8),
                   _ActionRow(
@@ -262,6 +306,66 @@ class OpPatientActionsSheet extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RxQuickTile extends StatelessWidget {
+  const _RxQuickTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _rxTeal.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF99F6E4)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _rxTeal.withValues(alpha: 0.18),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Text(
+                  'Rx',
+                  style: portalText(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: _rxTeal,
+                    height: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Rx',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: _rxTeal,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

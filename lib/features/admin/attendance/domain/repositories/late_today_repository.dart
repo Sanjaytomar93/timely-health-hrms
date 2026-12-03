@@ -4,5 +4,7 @@ abstract class LateTodayRepository {
   Future<LateTodayUi> getLateRecords({
     String? date,
     String? month,
+    String? fromDate,
+    String? toDate,
   });
 }

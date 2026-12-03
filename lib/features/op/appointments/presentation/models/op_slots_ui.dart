@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 
 enum OpSlotStatus { available, booked, blocked }
 
@@ -18,6 +17,7 @@ class OpSlotUi {
     required this.shift,
     required this.day,
     required this.status,
+    this.date = '',
   });
 
   final String id;
@@ -33,29 +33,31 @@ class OpSlotUi {
   final String shift; // Morning / Evening
   final String day;
   final OpSlotStatus status;
+  final String date; // YYYY-MM-DD or empty for weekly templates
 
   String get timeRange => '$startTime - $endTime';
   String get durationLabel => '$durationMins Mins (+${bufferMins}m)';
   String get feeLabel => '₹$fee';
   String get statusLabel => switch (status) {
-        OpSlotStatus.available => 'Available',
+        OpSlotStatus.available => 'Open',
         OpSlotStatus.booked => 'Booked',
         OpSlotStatus.blocked => 'Blocked',
       };
 
   Color get statusColor => switch (status) {
-        OpSlotStatus.available => OpColors.green,
-        OpSlotStatus.booked => OpColors.blue,
-        OpSlotStatus.blocked => OpColors.orange,
+        OpSlotStatus.available => const Color(0xFF10B981),
+        OpSlotStatus.booked => const Color(0xFF2563EB),
+        OpSlotStatus.blocked => const Color(0xFFF59E0B),
       };
 
   Color get statusTint => switch (status) {
-        OpSlotStatus.available => OpColors.greenTint,
-        OpSlotStatus.booked => OpColors.blueTint,
-        OpSlotStatus.blocked => OpColors.orangeTint,
+        OpSlotStatus.available => const Color(0xFFECFDF5),
+        OpSlotStatus.booked => const Color(0xFFEFF6FF),
+        OpSlotStatus.blocked => const Color(0xFFFFFBEB),
       };
 
-  OpSlotUi copyWith({OpSlotStatus? status}) => OpSlotUi(
+  OpSlotUi copyWith({OpSlotStatus? status, String? day, String? date}) =>
+      OpSlotUi(
         id: id,
         number: number,
         startTime: startTime,
@@ -67,9 +69,99 @@ class OpSlotUi {
         bufferMins: bufferMins,
         fee: fee,
         shift: shift,
-        day: day,
+        day: day ?? this.day,
         status: status ?? this.status,
+        date: date ?? this.date,
       );
+
+  factory OpSlotUi.fromJson(Map<String, dynamic> json) {
+    final statusRaw = (json['status'] ?? 'available').toString().toLowerCase();
+    final status = switch (statusRaw) {
+      'booked' => OpSlotStatus.booked,
+      'blocked' => OpSlotStatus.blocked,
+      _ => OpSlotStatus.available,
+    };
+    final shiftRaw = (json['shift'] ?? '').toString().toLowerCase();
+    final shift = shiftRaw.contains('evening') ? 'Evening' : 'Morning';
+    return OpSlotUi(
+      id: (json['_id'] ?? json['id'] ?? '').toString(),
+      number: json['slotNumber'] is num
+          ? (json['slotNumber'] as num).toInt()
+          : int.tryParse('${json['slotNumber']}') ?? 0,
+      startTime: (json['startTime'] ?? '').toString(),
+      endTime: (json['endTime'] ?? '').toString(),
+      doctorId: (json['doctorId'] ?? '').toString(),
+      doctorName: (json['doctorName'] ?? '').toString(),
+      specialization: (json['doctorSpecialization'] ?? '').toString(),
+      durationMins: json['duration'] is num
+          ? (json['duration'] as num).toInt()
+          : int.tryParse('${json['duration']}') ?? 0,
+      bufferMins: json['gap'] is num
+          ? (json['gap'] as num).toInt()
+          : int.tryParse('${json['gap']}') ?? 0,
+      fee: json['consultationFee'] is num
+          ? (json['consultationFee'] as num).toInt()
+          : int.tryParse('${json['consultationFee']}') ?? 0,
+      shift: shift,
+      day: (json['dayOfWeek'] ?? '').toString(),
+      status: status,
+      date: (json['date'] ?? '').toString().trim(),
+    );
+  }
+
+  static Map<String, dynamic> buildCreateSlotPayload({
+    required String dayOfWeek,
+    required String date,
+    required String startTime,
+    required String endTime,
+    required String startTime24,
+    required String endTime24,
+    required String shift,
+    required String doctorId,
+    required String doctorName,
+    required String doctorSpecialization,
+    required int duration,
+    required int gap,
+    required int consultationFee,
+    required int slotNumber,
+    String status = 'available',
+    String type = 'op',
+    String patientName = '',
+    String patientPhone = '',
+    String patientAge = '',
+    String patientGender = 'Male',
+    String patientAddress = '',
+    String purpose = '',
+    String notes = 'Manual custom slot',
+    String paymentStatus = 'Pending',
+  }) {
+    return {
+      'dayOfWeek': dayOfWeek,
+      'date': date,
+      'startTime': startTime,
+      'endTime': endTime,
+      'startTime24': startTime24,
+      'endTime24': endTime24,
+      'shift': shift,
+      'status': status,
+      'type': type,
+      'doctorId': doctorId,
+      'doctorName': doctorName,
+      'doctorSpecialization': doctorSpecialization,
+      'duration': duration,
+      'gap': gap,
+      'consultationFee': consultationFee,
+      'slotNumber': slotNumber,
+      'patientName': patientName,
+      'patientPhone': patientPhone,
+      'patientAge': patientAge,
+      'patientGender': patientGender,
+      'patientAddress': patientAddress,
+      'purpose': purpose,
+      'notes': notes,
+      'paymentStatus': paymentStatus,
+    };
+  }
 }
 
 class OpSlotDoctorChip {
@@ -78,166 +170,23 @@ class OpSlotDoctorChip {
     required this.name,
     required this.slotCount,
     required this.color,
+    this.specialization = '',
+    this.fee = 500,
   });
 
   final String id;
   final String name;
   final int slotCount;
   final Color color;
+  final String specialization;
+  final int fee;
 
   String get initials {
-    final clean = name.replaceFirst(RegExp(r'^Dr\.?\s*', caseSensitive: false), '');
+    final clean =
+        name.replaceFirst(RegExp(r'^Dr\.?\s*', caseSensitive: false), '');
     final parts = clean.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty) return 'DR';
     if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
     return (parts.first[0] + parts.last[0]).toUpperCase();
-  }
-}
-
-class OpSlotsUi {
-  const OpSlotsUi({
-    required this.days,
-    required this.doctors,
-    required this.slots,
-    required this.breakTitle,
-    required this.breakSubtitle,
-    required this.breakTime,
-  });
-
-  final List<String> days;
-  final List<OpSlotDoctorChip> doctors;
-  final List<OpSlotUi> slots;
-  final String breakTitle;
-  final String breakSubtitle;
-  final String breakTime;
-
-  static OpSlotsUi get demo {
-    const days = [
-      'All',
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday',
-    ];
-
-    const doctors = [
-      OpSlotDoctorChip(
-        id: 'all',
-        name: 'All Doctors',
-        slotCount: 85,
-        color: Color(0xFF3B82F6),
-      ),
-      OpSlotDoctorChip(
-        id: 'd1',
-        name: 'Dr. V. Satyavedam',
-        slotCount: 14,
-        color: Color(0xFFEC4899),
-      ),
-      OpSlotDoctorChip(
-        id: 'd2',
-        name: 'Dr. S. Karunakar',
-        slotCount: 12,
-        color: Color(0xFF8B5CF6),
-      ),
-      OpSlotDoctorChip(
-        id: 'd3',
-        name: 'Dr. Priya',
-        slotCount: 16,
-        color: Color(0xFF10B981),
-      ),
-      OpSlotDoctorChip(
-        id: 'd4',
-        name: 'Dr. Mehta',
-        slotCount: 10,
-        color: Color(0xFFF59E0B),
-      ),
-    ];
-
-    final slots = <OpSlotUi>[];
-    var n = 1;
-
-    void addMorning(String doctorId, String name, String spec, int fee) {
-      const times = [
-        ('09:00 AM', '09:20 AM'),
-        ('09:20 AM', '09:40 AM'),
-        ('09:40 AM', '10:00 AM'),
-        ('10:00 AM', '10:20 AM'),
-        ('10:20 AM', '10:40 AM'),
-        ('10:40 AM', '11:00 AM'),
-        ('11:00 AM', '11:20 AM'),
-        ('11:20 AM', '11:40 AM'),
-      ];
-      for (final t in times) {
-        slots.add(
-          OpSlotUi(
-            id: 's$n',
-            number: n,
-            startTime: t.$1,
-            endTime: t.$2,
-            doctorId: doctorId,
-            doctorName: name,
-            specialization: spec,
-            durationMins: 20,
-            bufferMins: 5,
-            fee: fee,
-            shift: 'Morning',
-            day: 'Monday',
-            status: OpSlotStatus.available,
-          ),
-        );
-        n++;
-      }
-    }
-
-    void addEvening(String doctorId, String name, String spec, int fee) {
-      const times = [
-        ('03:00 PM', '03:20 PM'),
-        ('03:20 PM', '03:40 PM'),
-        ('03:40 PM', '04:00 PM'),
-        ('04:00 PM', '04:20 PM'),
-        ('06:35 PM', '06:55 PM'),
-        ('06:55 PM', '07:15 PM'),
-        ('07:15 PM', '07:35 PM'),
-        ('07:35 PM', '07:55 PM'),
-      ];
-      for (final t in times) {
-        slots.add(
-          OpSlotUi(
-            id: 's$n',
-            number: n,
-            startTime: t.$1,
-            endTime: t.$2,
-            doctorId: doctorId,
-            doctorName: name,
-            specialization: spec,
-            durationMins: 20,
-            bufferMins: 5,
-            fee: fee,
-            shift: 'Evening',
-            day: 'Monday',
-            status: OpSlotStatus.available,
-          ),
-        );
-        n++;
-      }
-    }
-
-    addMorning('d1', 'Dr. V. Satyavedam', 'Gynecologist', 500);
-    addMorning('d2', 'Dr. S. Karunakar', 'Psychiatrist', 500);
-    addEvening('d1', 'Dr. V. Satyavedam', 'Gynecologist', 500);
-    addEvening('d3', 'Dr. Priya', 'Gynecologist', 300);
-    addEvening('d4', 'Dr. Mehta', 'General Physician', 300);
-
-    return OpSlotsUi(
-      days: days,
-      doctors: doctors,
-      slots: slots,
-      breakTitle: 'Afternoon OP Break Period',
-      breakSubtitle: 'Scheduled Doctor Break & Clinic Sanitization',
-      breakTime: '02:00 PM - 03:00 PM',
-    );
   }
 }

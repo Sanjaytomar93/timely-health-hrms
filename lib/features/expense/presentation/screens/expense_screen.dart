@@ -193,7 +193,7 @@ class _ExpenseAppBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Expense',
+                  'Travel Expenses',
                   style: portalText(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/features/op/doctors/data/datasources/op_doctors_remote_datasource.dart';
 import 'package:timelay_health/features/op/doctors/presentation/models/op_doctors_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
@@ -31,15 +32,27 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
   late final TextEditingController _fee;
   late final TextEditingController _address;
 
+  final OpDoctorsRemoteDataSource _remote = OpDoctorsRemoteDataSource();
   String? _specialization;
   String? _startTime;
   String? _endTime;
   final List<String> _days = [];
   bool _active = true;
   bool _obscure = true;
+  bool _submitting = false;
   String? _error;
 
   bool get _isEdit => widget.existing != null;
+
+  static const _dayFull = {
+    'Mon': 'Monday',
+    'Tue': 'Tuesday',
+    'Wed': 'Wednesday',
+    'Thu': 'Thursday',
+    'Fri': 'Friday',
+    'Sat': 'Saturday',
+    'Sun': 'Sunday',
+  };
 
   @override
   void initState() {
@@ -74,44 +87,55 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
     super.dispose();
   }
 
-  String _joinedNow() {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    final now = DateTime.now();
-    final dd = now.day.toString().padLeft(2, '0');
-    return '$dd ${months[now.month - 1]} ${now.year} '
-        '${TimeOfDay.now().format(context).toLowerCase()}';
-  }
-
-  Future<void> _pickOption({
-    required String label,
-    required List<String> options,
-    required String? current,
-    required ValueChanged<String> onSelect,
-  }) async {
+  Future<void> _pickSpecialization() async {
     final result = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _PickerSheet(
-        label: label,
-        options: options,
-        selected: current,
+      builder: (_) => _SpecializationSheet(
+        options: widget.specializations.isEmpty
+            ? OpDoctorsUi.defaultSpecializations
+            : widget.specializations,
+        selected: _specialization,
       ),
     );
-    if (result != null) onSelect(result);
+    if (result != null) setState(() => _specialization = result);
   }
 
-  void _submit() {
+  Future<void> _pickTime({required bool isStart}) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _TimeSlotSheet(
+        title: isStart ? 'Start Time' : 'End Time',
+        selected: isStart ? _startTime : _endTime,
+      ),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isStart) {
+        _startTime = picked;
+      } else {
+        _endTime = picked;
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
     setState(() => _error = null);
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final password = _password.text.trim();
+    final email = _email.text.trim();
 
     if (name.isEmpty) {
       setState(() => _error = 'Doctor name is required');
+      return;
+    }
+    if (email.isEmpty) {
+      setState(() => _error = 'Email is required');
       return;
     }
     if (phone.isEmpty) {
@@ -134,27 +158,67 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
     final displayName = name.toUpperCase().startsWith('DR')
         ? name.toUpperCase()
         : 'DR ${name.toUpperCase()}';
+    final start = _startTime ?? '09:00 AM';
+    final end = _endTime ?? '08:30 PM';
+    final qualification = _qualification.text.trim().isEmpty
+        ? 'MBBS'
+        : _qualification.text.trim();
+    final experience = int.tryParse(_experience.text.trim()) ?? 0;
+    final fee = int.tryParse(_fee.text.trim()) ?? 0;
+    final address = _address.text.trim();
 
-    final doctor = OpDoctorUi(
-      id: widget.existing?.id ?? 'd${DateTime.now().millisecondsSinceEpoch}',
-      name: displayName,
-      phone: phone,
-      email: _email.text.trim(),
-      specialization: _specialization!,
-      qualification: _qualification.text.trim().isEmpty
-          ? 'MBBS'
-          : _qualification.text.trim(),
-      experienceYrs: int.tryParse(_experience.text.trim()) ?? 0,
-      fee: int.tryParse(_fee.text.trim()) ?? 0,
-      scheduleDays: List.of(_days),
-      startTime: _startTime ?? '09:00 AM',
-      endTime: _endTime ?? '08:30 PM',
-      active: _active,
-      joinedAt: widget.existing?.joinedAt ?? _joinedNow(),
-      avatarColor: widget.existing?.avatarColor ?? OpColors.blue,
-      address: _address.text.trim(),
-    );
-    Navigator.of(context).pop(doctor);
+    final availableDays =
+        _days.map((d) => _dayFull[d] ?? d).toList(growable: false);
+    final availableTime = '$start - $end';
+    final payload = <String, dynamic>{
+      'name': displayName,
+      'email': email,
+      'phone': phone,
+      'specialization': _specialization!,
+      'qualification': qualification,
+      'experience': experience,
+      'address': address,
+      'consultationFee': fee,
+      'availableDays': availableDays,
+      'availableTime': availableTime,
+      'status': _active ? 'active' : 'inactive',
+      if (!_isEdit) 'password': password,
+    };
+
+    setState(() => _submitting = true);
+    try {
+      final data = _isEdit
+          ? await _remote.updateDoctor(widget.existing!.id, payload)
+          : await _remote.addDoctor(payload);
+      if (!mounted) return;
+      final doctor = OpDoctorUi.fromJson({
+        ...data,
+        if (data['_id'] == null && data['id'] == null)
+          '_id': widget.existing?.id,
+        if (data['password'] == null)
+          'password': password.isEmpty
+              ? (widget.existing?.password ?? '')
+              : password,
+        if (data['availableDays'] == null) 'availableDays': availableDays,
+        if (data['availableTime'] == null) 'availableTime': availableTime,
+        if (data['address'] == null) 'address': address,
+        if (data['joinedAt'] == null && widget.existing?.joinedAt != null)
+          'joinedAt': widget.existing!.joinedAt,
+      });
+      Navigator.of(context).pop(
+        doctor.copyWith(
+          joinedAt: (widget.existing?.joinedAt.isNotEmpty ?? false)
+              ? widget.existing!.joinedAt
+              : doctor.joinedAt,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
   }
 
   TextStyle get _fieldStyle => portalText(
@@ -244,12 +308,7 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
                       child: _SelectRow(
                         value: _specialization ?? 'Select Specialization',
                         muted: _specialization == null,
-                        onTap: () => _pickOption(
-                          label: 'Specialization',
-                          options: widget.specializations,
-                          current: _specialization,
-                          onSelect: (v) => setState(() => _specialization = v),
-                        ),
+                        onTap: _pickSpecialization,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -462,12 +521,8 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
                                 child: _SelectRow(
                                   value: _startTime ?? 'Start Time',
                                   muted: _startTime == null,
-                                  onTap: () => _pickOption(
-                                    label: 'Start Time',
-                                    options: OpDoctorsUi.timeSlots,
-                                    current: _startTime,
-                                    onSelect: (v) => setState(() => _startTime = v),
-                                  ),
+                                  icon: Icons.access_time_rounded,
+                                  onTap: () => _pickTime(isStart: true),
                                 ),
                               ),
                             ],
@@ -491,12 +546,8 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
                                 child: _SelectRow(
                                   value: _endTime ?? 'End Time',
                                   muted: _endTime == null,
-                                  onTap: () => _pickOption(
-                                    label: 'End Time',
-                                    options: OpDoctorsUi.timeSlots,
-                                    current: _endTime,
-                                    onSelect: (v) => setState(() => _endTime = v),
-                                  ),
+                                  icon: Icons.access_time_rounded,
+                                  onTap: () => _pickTime(isStart: false),
                                 ),
                               ),
                             ],
@@ -561,10 +612,12 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
                   Expanded(
                     flex: 2,
                     child: ElevatedButton(
-                      onPressed: _submit,
+                      onPressed: _submitting ? null : _submit,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: OpColors.primary,
                         foregroundColor: Colors.white,
+                        disabledBackgroundColor:
+                            OpColors.primary.withValues(alpha: 0.7),
                         elevation: 0,
                         minimumSize: const Size.fromHeight(36),
                         padding: EdgeInsets.zero,
@@ -572,14 +625,23 @@ class _OpAddDoctorScreenState extends State<OpAddDoctorScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      child: Text(
-                        _isEdit ? 'Update Doctor' : 'Add Doctor',
-                        style: portalText(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
+                      child: _submitting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              _isEdit ? 'Update Doctor' : 'Add Doctor',
+                              style: portalText(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
                     ),
                   ),
                 ],
@@ -755,34 +817,40 @@ class _SelectRow extends StatelessWidget {
     required this.value,
     required this.onTap,
     this.muted = false,
+    this.icon = Icons.keyboard_arrow_down_rounded,
   });
 
   final String value;
   final VoidCallback onTap;
   final bool muted;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: portalText(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: muted ? const Color(0xFF94A3B8) : OpColors.heading,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: muted ? const Color(0xFF94A3B8) : OpColors.heading,
+                  ),
                 ),
               ),
-            ),
-            const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Color(0xFF94A3B8)),
-          ],
+              Icon(icon, size: 18, color: const Color(0xFF94A3B8)),
+            ],
+          ),
         ),
       ),
     );
@@ -831,32 +899,236 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-class _PickerSheet extends StatelessWidget {
-  const _PickerSheet({
-    required this.label,
+class _SpecializationSheet extends StatefulWidget {
+  const _SpecializationSheet({
     required this.options,
     required this.selected,
   });
 
-  final String label;
   final List<String> options;
   final String? selected;
 
   @override
+  State<_SpecializationSheet> createState() => _SpecializationSheetState();
+}
+
+class _SpecializationSheetState extends State<_SpecializationSheet> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-        ),
-        decoration: const BoxDecoration(
+    final q = _query.toLowerCase();
+    final list = widget.options
+        .where((e) => q.isEmpty || e.toLowerCase().contains(q))
+        .toList(growable: false);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final height = MediaQuery.sizeOf(context).height * 0.7;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: height,
+        child: Material(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2E8F0),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Select Specialization',
+                        style: portalText(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: OpColors.heading,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded, size: 22),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Material(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    height: 44,
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 12),
+                        const Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: Color(0xFF94A3B8),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _search,
+                            onChanged: (v) => setState(() => _query = v.trim()),
+                            style: portalText(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: OpColors.heading,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              hintText: 'Search...',
+                              hintStyle: portalText(
+                                fontSize: 13.5,
+                                color: const Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_query.isNotEmpty)
+                          IconButton(
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 8),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: list.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No specialization found',
+                          style: portalText(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: OpColors.muted,
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + bottom),
+                        itemCount: list.length,
+                        itemBuilder: (context, i) {
+                          final opt = list[i];
+                          final selected = opt == widget.selected;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
+                              color: selected
+                                  ? OpColors.primary.withValues(alpha: 0.1)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                onTap: () => Navigator.pop(context, opt),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: selected
+                                          ? OpColors.primary
+                                          : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          opt,
+                                          style: portalText(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: selected
+                                                ? OpColors.primary
+                                                : OpColors.heading,
+                                          ),
+                                        ),
+                                      ),
+                                      if (selected)
+                                        const Icon(
+                                          Icons.check_circle_rounded,
+                                          color: OpColors.primary,
+                                          size: 20,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _TimeSlotSheet extends StatelessWidget {
+  const _TimeSlotSheet({
+    required this.title,
+    required this.selected,
+  });
+
+  final String title;
+  final String? selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final slots = OpDoctorsUi.timeSlots;
+    final height = MediaQuery.sizeOf(context).height * 0.55;
+
+    return SizedBox(
+      height: height,
+      child: Material(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Container(
               width: 36,
               height: 4,
@@ -866,40 +1138,68 @@ class _PickerSheet extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  Text(label, style: portalText(fontSize: 15, fontWeight: FontWeight.w800)),
-                  const Spacer(),
+                  Icon(Icons.access_time_rounded, size: 20, color: OpColors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: portalText(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: OpColors.heading,
+                      ),
+                    ),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: const Icon(Icons.close_rounded, size: 22),
                   ),
                 ],
               ),
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView.separated(
-                itemCount: options.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
+              child: GridView.builder(
+                padding: EdgeInsets.fromLTRB(14, 14, 14, 14 + bottom),
+                itemCount: slots.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 2.4,
+                ),
                 itemBuilder: (context, i) {
-                  final opt = options[i];
-                  final isSelected = opt == selected;
-                  return ListTile(
-                    dense: true,
-                    onTap: () => Navigator.pop(context, opt),
-                    title: Text(
-                      opt,
-                      style: portalText(
-                        fontSize: 13.5,
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                        color: isSelected ? OpColors.primary : OpColors.heading,
+                  final slot = slots[i];
+                  final isSelected = slot == selected;
+                  return Material(
+                    color: isSelected ? OpColors.primary : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      onTap: () => Navigator.pop(context, slot),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected
+                                ? OpColors.primary
+                                : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: Text(
+                          slot,
+                          style: portalText(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected ? Colors.white : OpColors.heading,
+                          ),
+                        ),
                       ),
                     ),
-                    trailing: isSelected
-                        ? const Icon(Icons.check_rounded, color: OpColors.primary, size: 18)
-                        : null,
                   );
                 },
               ),
@@ -910,3 +1210,4 @@ class _PickerSheet extends StatelessWidget {
     );
   }
 }
+

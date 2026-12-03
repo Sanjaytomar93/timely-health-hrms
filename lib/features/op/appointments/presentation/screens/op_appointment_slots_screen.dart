@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
-import 'package:timelay_health/features/op/doctors/presentation/models/op_doctors_ui.dart';
+import 'package:timelay_health/features/op/appointments/data/datasources/op_slots_remote_datasource.dart';
 import 'package:timelay_health/features/op/appointments/presentation/models/op_slots_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
-import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
+import 'package:timelay_health/features/op/doctors/data/datasources/op_doctors_remote_datasource.dart';
+import 'package:timelay_health/features/op/doctors/presentation/models/op_doctors_ui.dart';
 
+/// Fully Redesigned Mobile Appointment Slots Screen
+/// Clean, modern light aesthetic with fluid calendar strip, slot cards, and instant filters.
 class OpAppointmentSlotsScreen extends StatefulWidget {
   const OpAppointmentSlotsScreen({super.key, this.onMenuTap});
 
@@ -18,73 +24,185 @@ class OpAppointmentSlotsScreen extends StatefulWidget {
 
 class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
   final _search = TextEditingController();
-  late List<OpSlotUi> _slots;
-  late final OpSlotsUi _data;
+  final _scroll = ScrollController();
+  final OpSlotsRemoteDataSource _remote = OpSlotsRemoteDataSource();
+  Timer? _searchDebounce;
+  List<OpSlotUi> _slots = const [];
+  List<OpSlotDoctorChip> _allHospitalDoctors = const [];
+  List<OpSlotDoctorChip> _doctors = const [
+    OpSlotDoctorChip(
+      id: 'all',
+      name: 'All doctors',
+      slotCount: 0,
+      color: Color(0xFF241E47),
+    ),
+  ];
 
   late String _day;
   String _doctorId = 'all';
-  String? _shift; // Morning / Evening
-  String? _status; // Available / Booked / Blocked
-  DateTime? _date;
+  String? _shift; // null: All, 'Morning', 'Evening', 'Break'
+  String? _status; // null: All, 'Available', 'Booked', 'Blocked'
+  DateTime _date = DateTime.now();
   String _query = '';
+  bool _isByDate = true;
+  bool _isLoading = false;
+  bool _isLoadingMore = false;
+  bool _isLoadingDoctors = false;
+  int _requestId = 0;
+  static const int _pageSize = 10;
+  int _visibleCount = _pageSize;
 
-  static String _todayName() {
-    const names = [
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday',
-    ];
-    return names[DateTime.now().weekday - 1];
-  }
+  static const _daysFull = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  static const _doctorColors = [
+    Color(0xFF0284C7),
+    Color(0xFF0D9488),
+    Color(0xFF7C3AED),
+    Color(0xFFDB2777),
+    Color(0xFFEA580C),
+    Color(0xFF059669),
+    Color(0xFF4F46E5),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _data = OpSlotsUi.demo;
-    _day = _todayName();
-    _date = DateTime.now();
-    _slots = List.of(_data.slots)
-        .map((s) => OpSlotUi(
-              id: s.id,
-              number: s.number,
-              startTime: s.startTime,
-              endTime: s.endTime,
-              doctorId: s.doctorId,
-              doctorName: s.doctorName,
-              specialization: s.specialization,
-              durationMins: s.durationMins,
-              bufferMins: s.bufferMins,
-              fee: s.fee,
-              shift: s.shift,
-              day: _day,
-              status: s.status,
-            ))
-        .toList();
-    _search.addListener(() => setState(() => _query = _search.text.trim()));
+    _day = _daysFull[_date.weekday - 1];
+    _search.addListener(_onSearchChanged);
+    _scroll.addListener(_onScroll);
+    _loadSlots();
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    _search.removeListener(_onSearchChanged);
     _search.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged() {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      setState(() {
+        _query = _search.text.trim();
+        _resetPagination();
+      });
+    });
+  }
+
+  void _resetPagination() {
+    _visibleCount = _pageSize;
+    _isLoadingMore = false;
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients || _isLoadingMore || _isLoading) return;
+    final pos = _scroll.position;
+    if (pos.maxScrollExtent <= 0) return;
+    if (pos.pixels < pos.maxScrollExtent - 240) return;
+    _loadMore();
+  }
+
+  void _loadMore() {
+    final total = _filtered.length;
+    if (_visibleCount >= total || _isLoadingMore) return;
+    setState(() {
+      _visibleCount = (_visibleCount + _pageSize).clamp(0, total);
+    });
+    _maybeFillViewport();
+  }
+
+  void _maybeFillViewport() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _isLoadingMore) return;
+      if (_visibleCount >= _filtered.length) return;
+      if (_scroll.position.maxScrollExtent <= 40) {
+        _loadMore();
+      }
+    });
+  }
+
+  String _formatDate(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  List<OpSlotDoctorChip> _buildDoctorChips(List<OpSlotUi> slots) {
+    final counts = <String, int>{};
+    final names = <String, String>{};
+    for (final s in slots) {
+      if (s.doctorId.isEmpty) continue;
+      counts[s.doctorId] = (counts[s.doctorId] ?? 0) + 1;
+      names[s.doctorId] = s.doctorName;
+    }
+    final chips = <OpSlotDoctorChip>[
+      OpSlotDoctorChip(
+        id: 'all',
+        name: 'All doctors',
+        slotCount: slots.length,
+        color: const Color(0xFF241E47),
+      ),
+    ];
+    var i = 0;
+    for (final entry in counts.entries) {
+      chips.add(
+        OpSlotDoctorChip(
+          id: entry.key,
+          name: names[entry.key] ?? '',
+          slotCount: entry.value,
+          color: _doctorColors[i % _doctorColors.length],
+        ),
+      );
+      i++;
+    }
+    return chips;
+  }
+
+  Future<void> _loadSlots({bool showLoading = true}) async {
+    final requestId = ++_requestId;
+    if (showLoading && mounted) setState(() => _isLoading = true);
+    try {
+      final response =
+          await _remote.getAppointmentSlots(date: _formatDate(_date));
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _slots = response.slots;
+        _doctors = _buildDoctorChips(response.slots);
+        if (_doctorId != 'all' &&
+            !_doctors.any((d) => d.id == _doctorId)) {
+          _doctorId = 'all';
+        }
+        _resetPagination();
+        _isLoading = false;
+      });
+      _maybeFillViewport();
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() => _isLoading = false);
+      _snack('Unable to load slots');
+    }
+  }
+
   List<OpSlotUi> get _filtered {
     return _slots.where((s) {
-      if (_day != 'All' && s.day != _day) return false;
       if (_doctorId != 'all' && s.doctorId != _doctorId) return false;
       if (_shift != null) {
-        if (_shift == 'Break Period') return false;
-        final key = _shift!.startsWith('Morning')
-            ? 'Morning'
-            : _shift!.startsWith('Evening')
-                ? 'Evening'
-                : _shift!;
-        if (s.shift != key) return false;
+        if (_shift == 'Break') return false;
+        if (s.shift != _shift) return false;
       }
       if (_status != null) {
         final ok = switch (_status) {
@@ -118,35 +236,30 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date ?? now,
+      initialDate: _date,
       firstDate: DateTime(2024),
-      lastDate: now.add(const Duration(days: 365)),
+      lastDate: DateTime(2030),
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
           colorScheme: Theme.of(context).colorScheme.copyWith(
-                primary: OpColors.primary,
+                primary: const Color(0xFF241E47),
               ),
         ),
         child: child!,
       ),
     );
     if (picked == null) return;
-    setState(() => _date = picked);
+    _selectDate(picked);
   }
 
-  String _fmtDate(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-
-  void _book(OpSlotUi slot) {
-    if (slot.status != OpSlotStatus.available) return;
+  void _selectDate(DateTime dt) {
     setState(() {
-      final i = _slots.indexWhere((e) => e.id == slot.id);
-      if (i >= 0) _slots[i] = slot.copyWith(status: OpSlotStatus.booked);
+      _date = dt;
+      _day = _daysFull[dt.weekday - 1];
     });
-    _snack('Slot #${slot.number} booked');
+    _loadSlots();
   }
 
   void _block(OpSlotUi slot) {
@@ -165,278 +278,362 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
     );
   }
 
-  void _delete(OpSlotUi slot) {
-    setState(() => _slots.removeWhere((e) => e.id == slot.id));
-    _snack('Slot #${slot.number} deleted');
+  Future<void> _delete(OpSlotUi slot) async {
+    try {
+      await _remote.deleteAppointmentSlot(slot.id);
+      if (!mounted) return;
+      setState(() {
+        _slots = _slots.where((e) => e.id != slot.id).toList();
+        _doctors = _buildDoctorChips(_slots);
+      });
+      _snack('Slot #${slot.number} deleted');
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      _snack(msg.isEmpty ? 'Unable to delete slot' : msg);
+    }
+  }
+
+  void _viewSlot(OpSlotUi slot) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _SlotDetailsSheet(
+        slot: slot,
+        onBlock: () {
+          Navigator.pop(context);
+          _block(slot);
+        },
+        onDelete: () {
+          Navigator.pop(context);
+          _delete(slot);
+        },
+      ),
+    );
+  }
+
+  Future<void> _loadAllDoctors() async {
+    if (_isLoadingDoctors || _allHospitalDoctors.isNotEmpty) return;
+    _isLoadingDoctors = true;
+    try {
+      final res = await OpDoctorsRemoteDataSource().getAllDoctors();
+      final docs = res.doctors.map(OpDoctorUi.fromJson).toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        _allHospitalDoctors = [
+          for (var i = 0; i < docs.length; i++)
+            OpSlotDoctorChip(
+              id: docs[i].id,
+              name: docs[i].name,
+              slotCount: 0,
+              color: _doctorColors[i % _doctorColors.length],
+              specialization: docs[i].specialization,
+              fee: docs[i].fee > 0 ? docs[i].fee : 500,
+            ),
+        ];
+      });
+    } catch (_) {
+      // Ignore background doctor loading errors
+    } finally {
+      _isLoadingDoctors = false;
+    }
   }
 
   Future<void> _addSlots() async {
-    final doctors = _data.doctors.where((d) => d.id != 'all').toList();
-    final created = await showModalBottomSheet<List<OpSlotUi>>(
+    await _loadAllDoctors();
+    if (!mounted) return;
+
+    final allDocs = <OpSlotDoctorChip>[
+      ..._allHospitalDoctors,
+      ..._doctors.where((d) =>
+          d.id != 'all' && !_allHospitalDoctors.any((h) => h.id == d.id)),
+    ];
+    final doctorsList = allDocs.isNotEmpty
+        ? allDocs
+        : [
+            const OpSlotDoctorChip(
+              id: 'DOC001',
+              name: 'Dr. John',
+              slotCount: 0,
+              color: Color(0xFF241E47),
+              specialization: 'Cardiology',
+              fee: 500,
+            ),
+          ];
+
+    final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _GenerateSlotsSheet(
-        doctors: doctors,
+        doctors: doctorsList,
         timeSlots: OpDoctorsUi.timeSlots,
+        initialDate: _date,
+        nextSlotNumber: _slots.length + 1,
+        remote: _remote,
       ),
     );
-    if (created == null || created.isEmpty) return;
-    setState(() => _slots.addAll(created));
-    _snack('${created.length} slot(s) generated');
+    if (created == true) {
+      _snack('Slot created successfully');
+      await _loadSlots(showLoading: true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
+    final visible = filtered.take(_visibleCount).toList(growable: false);
+    final hasMore = _visibleCount < filtered.length;
+    final totalSlotsCount = _slots.length;
     final available =
-        filtered.where((s) => s.status == OpSlotStatus.available).length;
+        _slots.where((s) => s.status == OpSlotStatus.available).length;
     final booked =
-        filtered.where((s) => s.status == OpSlotStatus.booked).length;
-    final morning = filtered.where((s) => s.shift == 'Morning').toList();
-    final evening = filtered.where((s) => s.shift == 'Evening').toList();
-    final hours = (filtered.length * 20 / 60).toStringAsFixed(1);
+        _slots.where((s) => s.status == OpSlotStatus.booked).length;
+    final blocked =
+        _slots.where((s) => s.status == OpSlotStatus.blocked).length;
+
+    final morningAll =
+        filtered.where((s) => s.shift == 'Morning').length;
+    final eveningAll =
+        filtered.where((s) => s.shift == 'Evening').length;
+    final morningSlots =
+        visible.where((s) => s.shift == 'Morning').toList(growable: false);
+    final eveningSlots =
+        visible.where((s) => s.shift == 'Evening').toList(growable: false);
 
     return ColoredBox(
-      color: OpColors.background,
+      color: const Color(0xFFF8FAFC),
       child: Column(
         children: [
-          OpTopBar(
-            title: 'Appointment Slots',
-            showBack: true,
-            onMenuTap:
-                widget.onMenuTap ?? () => Navigator.of(context).maybePop(),
-          ),
+          // 1. Top Bar matching OP Dashboard with Screen-Specific Title
+          _AppointmentSlotsTopBar(onMenuTap: widget.onMenuTap),
+
+          // 2. Main Scrollable View
           Expanded(
             child: RefreshIndicator(
-              color: OpColors.primary,
-              onRefresh: () async {
-                final today = _todayName();
-                setState(() {
-                  _day = today;
-                  _date = DateTime.now();
-                  _slots = List.of(OpSlotsUi.demo.slots)
-                      .map((s) => OpSlotUi(
-                            id: s.id,
-                            number: s.number,
-                            startTime: s.startTime,
-                            endTime: s.endTime,
-                            doctorId: s.doctorId,
-                            doctorName: s.doctorName,
-                            specialization: s.specialization,
-                            durationMins: s.durationMins,
-                            bufferMins: s.bufferMins,
-                            fee: s.fee,
-                            shift: s.shift,
-                            day: today,
-                            status: s.status,
-                          ))
-                      .toList();
-                });
-                _snack('Slots refreshed');
-              },
+              color: const Color(0xFF241E47),
+              onRefresh: () => _loadSlots(showLoading: false),
               child: CustomScrollView(
+                controller: _scroll,
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
                 slivers: [
+                  // --- NEW MODERN CALENDAR & HEADER CARD ---
+                  SliverToBoxAdapter(
+                    child: _ModernCalendarHeader(
+                      date: _date,
+                      isByDate: _isByDate,
+                      onAddSlots: _addSlots,
+                      onPickDate: _pickDate,
+                      onDateSelected: _selectDate,
+                      onToggleByDate: (v) => setState(() => _isByDate = v),
+                    ),
+                  ),
+
+                  // --- METRIC STATS & QUICK FILTER BAR ---
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _TopControls(
-                            totalLabel:
-                                '${_slots.length} Total Slots • $_day',
-                            dateLabel:
-                                _date == null ? 'dd/mm/yyyy' : _fmtDate(_date!),
-                            onDate: _pickDate,
-                            search: _search,
-                            shift: _shift,
-                            status: _status,
-                            onShift: (v) => setState(() => _shift = v),
-                            onStatus: (v) => setState(() => _status = v),
-                            onAdd: () => _addSlots(),
+                          // Filter Pill Chips
+                          _ModernInsightFilters(
+                            totalCount: totalSlotsCount,
+                            availableCount: available,
+                            bookedCount: booked,
+                            blockedCount: blocked,
+                            selectedStatus: _status,
+                            onSelect: (st) => setState(() {
+                              _status = st;
+                              _resetPagination();
+                            }),
                           ),
-                          const SizedBox(height: 14),
-                          _StatsRow(
-                            total: _slots.length,
-                            dayCount: filtered.length,
-                            dayLabel: _day == 'All' ? 'All' : _day,
-                            available: available,
-                            booked: booked,
-                            hours: '$hours Hrs',
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Text(
-                                'Select OP Day',
-                                style: portalText(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: OpColors.heading,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${_months[(_date ?? DateTime.now()).month - 1]} ${(_date ?? DateTime.now()).year}',
-                                style: portalText(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: OpColors.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Builder(
-                            builder: (context) {
-                              final dayW =
-                                  (MediaQuery.sizeOf(context).width - 32 - 21) /
-                                      4;
-                              return SizedBox(
-                                height: 52,
-                                child: ListView.separated(
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _data.days.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(width: 7),
-                                  itemBuilder: (context, i) {
-                                    final d = _data.days[i];
-                                    final selected = d == _day;
-                                    final count = d == 'All'
-                                        ? _slots.length
-                                        : _slots
-                                            .where((s) => s.day == d)
-                                            .length;
-                                    return _DayCard(
-                                      width: dayW,
-                                      day: d,
-                                      slots: count,
-                                      selected: selected,
-                                      onTap: () => setState(() => _day = d),
-                                    );
-                                  },
-                                ),
-                              );
+                          const SizedBox(height: 12),
+
+                          _ModernSearchField(
+                            controller: _search,
+                            onClear: () {
+                              _search.clear();
+                              setState(() {
+                                _query = '';
+                                _resetPagination();
+                              });
                             },
                           ),
-                          const SizedBox(height: 10),
-                          Builder(
-                            builder: (context) {
-                              final chipW =
-                                  ((MediaQuery.sizeOf(context).width - 32 - 14) /
-                                          3.2)
-                                      .clamp(96.0, 128.0);
-                              return SizedBox(
-                                height: 32,
-                                child: ListView.separated(
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _data.doctors.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(width: 6),
-                                  itemBuilder: (context, i) {
-                                    final d = _data.doctors[i];
-                                    final selected = d.id == _doctorId;
-                                    return _DoctorChip(
-                                      width: chipW,
-                                      doctor: d,
-                                      selected: selected,
-                                      onTap: () =>
-                                          setState(() => _doctorId = d.id),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
+                          const SizedBox(height: 12),
+
+                          // Shift Segmented Control
+                          _ModernShiftTabs(
+                            selectedShift: _shift,
+                            onShiftSelected: (s) => setState(() {
+                              _shift = s;
+                              _resetPagination();
+                            }),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 12),
+
+                          // Doctor Filter Row
+                          _ModernDoctorChips(
+                            doctors: _doctors,
+                            selectedId: _doctorId,
+                            totalSlots: totalSlotsCount,
+                            onSelect: (id) => setState(() {
+                              _doctorId = id;
+                              _resetPagination();
+                            }),
+                          ),
+                          const SizedBox(height: 16),
                         ],
                       ),
                     ),
                   ),
-                  if (filtered.isEmpty)
+
+                  // --- SLOTS LIST / GRID CONTENT ---
+                  if (_isLoading && _slots.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFF241E47),
+                        ),
+                      ),
+                    )
+                  else if (filtered.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: Center(
-                        child: Text(
-                          'No slots found',
-                          style: portalText(
-                            fontSize: 14,
-                            color: OpColors.muted,
-                            fontWeight: FontWeight.w600,
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 68,
+                                height: 68,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFF1F5F9),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.event_note_rounded,
+                                  size: 32,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                'No matching slots',
+                                style: portalText(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF1E293B),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'No appointment slots match your current filter criteria.',
+                                textAlign: TextAlign.center,
+                                style: portalText(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _doctorId = 'all';
+                                    _shift = null;
+                                    _status = null;
+                                    _search.clear();
+                                    _resetPagination();
+                                  });
+                                },
+                                child: Text(
+                                  'Clear Filters',
+                                  style: portalText(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF0D9488),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     )
                   else ...[
-                    if (morning.isNotEmpty) ...[
+                    // Morning Shift Group
+                    if (morningSlots.isNotEmpty &&
+                        (_shift == null || _shift == 'Morning')) ...[
                       SliverToBoxAdapter(
-                        child: _ShiftHeader(
-                          title: 'Morning Shift',
-                          time: '09:00 AM - 02:00 PM',
-                          count: morning.length,
-                          morning: true,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                          child: _ShiftSectionTitle(
+                            title: 'Morning Shift',
+                            timeSpan: '09:00 AM – 02:00 PM',
+                            count: morningAll,
+                            icon: Icons.wb_sunny_rounded,
+                            iconColor: const Color(0xFFF59E0B),
+                          ),
                         ),
                       ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                        sliver: SliverList.separated(
-                          itemCount: morning.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final slot = morning[i];
-                            return _SlotCard(
-                              slot: slot,
-                              onBook: () => _book(slot),
-                              onBlock: () => _block(slot),
-                              onDelete: () => _delete(slot),
-                            );
-                          },
+                      _buildGridSliver(morningSlots),
+                    ],
+
+                    // Break Banner
+                    if (_shift == 'Break' || _shift == null) ...[
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: _ModernBreakCard(
+                            title: 'Afternoon OP Break Period',
+                            subtitle:
+                                'Scheduled Doctor Break & Clinic Sanitization',
+                            time: '02:00 PM - 03:00 PM',
+                          ),
                         ),
                       ),
                     ],
+
+                    // Evening Shift Group
+                    if (eveningSlots.isNotEmpty &&
+                        (_shift == null || _shift == 'Evening')) ...[
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                          child: _ShiftSectionTitle(
+                            title: 'Evening Shift',
+                            timeSpan: '05:00 PM – 10:00 PM',
+                            count: eveningAll,
+                            icon: Icons.nightlight_round_rounded,
+                            iconColor: const Color(0xFF6366F1),
+                          ),
+                        ),
+                      ),
+                      _buildGridSliver(eveningSlots),
+                    ],
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                        child: _BreakBanner(
-                          title: _data.breakTitle,
-                          subtitle: _data.breakSubtitle,
-                          time: _data.breakTime,
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Center(
+                          child: _isLoadingMore
+                              ? SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                    color: const Color(0xFF241E47)
+                                        .withValues(alpha: 0.75),
+                                  ),
+                                )
+                              : SizedBox(height: hasMore ? 8 : 0),
                         ),
                       ),
                     ),
-                    if (evening.isNotEmpty) ...[
-                      SliverToBoxAdapter(
-                        child: _ShiftHeader(
-                          title: 'Evening Shift',
-                          time: '05:00 PM - 10:00 PM',
-                          count: evening.length,
-                          morning: false,
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        sliver: SliverList.separated(
-                          itemCount: evening.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final slot = evening[i];
-                            return _SlotCard(
-                              slot: slot,
-                              onBook: () => _book(slot),
-                              onBlock: () => _block(slot),
-                              onDelete: () => _delete(slot),
-                            );
-                          },
-                        ),
-                      ),
-                    ] else
-                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
                   ],
                 ],
               ),
@@ -447,124 +644,321 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
     );
   }
 
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-}
-
-class _TopControls extends StatelessWidget {
-  const _TopControls({
-    required this.totalLabel,
-    required this.dateLabel,
-    required this.onDate,
-    required this.search,
-    required this.shift,
-    required this.status,
-    required this.onShift,
-    required this.onStatus,
-    required this.onAdd,
-  });
-
-  final String totalLabel;
-  final String dateLabel;
-  final VoidCallback onDate;
-  final TextEditingController search;
-  final String? shift;
-  final String? status;
-  final ValueChanged<String?> onShift;
-  final ValueChanged<String?> onStatus;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: OpColors.heroGradient,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: OpColors.primary.withValues(alpha: 0.2),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(
-                  Icons.event_available_rounded,
-                  size: 18,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildGridSliver(List<OpSlotUi> slots) {
+    final rowCount = (slots.length + 1) ~/ 2;
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverList(
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            final i = index * 2;
+            final left = slots[i];
+            final right = i + 1 < slots.length ? slots[i + 1] : null;
+            return Padding(
+              padding: EdgeInsets.only(bottom: index == rowCount - 1 ? 0 : 8),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      totalLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: portalText(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        height: 1.15,
+                    Expanded(
+                      child: _ModernSlotGridCard(
+                        slot: left,
+                        onBlock: () => _block(left),
+                        onDelete: () => _delete(left),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Manage OP schedule & bookings',
-                      style: portalText(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withValues(alpha: 0.82),
-                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: right == null
+                          ? const SizedBox.shrink()
+                          : _ModernSlotGridCard(
+                              slot: right,
+                              onBlock: () => _block(right),
+                              onDelete: () => _delete(right),
+                            ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+            );
+          },
+          childCount: rowCount,
+        ),
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// Top Bar matching OP Dashboard Header with Screen-Specific Title
+// ===========================================================================
+class _AppointmentSlotsTopBar extends StatelessWidget {
+  const _AppointmentSlotsTopBar({this.onMenuTap});
+
+  final VoidCallback? onMenuTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x08000000),
+            blurRadius: 12,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: onMenuTap ?? () => Navigator.of(context).maybePop(),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              alignment: Alignment.center,
+              child: SvgPicture.asset(
+                'assets/icons/top_bar/ic_top_menu.svg',
+                width: 18,
+                height: 18,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Appointment Slots',
+                  style: portalText(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    height: 1.15,
+                  ),
+                ),
+                Text(
+                  'OP Management Hospital Suite',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF94A3B8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(
+                  Icons.notifications_none_rounded,
+                  size: 17,
+                  color: Color(0xFF64748B),
+                ),
+                Positioned(
+                  top: 7,
+                  right: 8,
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF43F5E),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 1. Modern Calendar Header
+// ===========================================================================
+class _ModernCalendarHeader extends StatelessWidget {
+  const _ModernCalendarHeader({
+    required this.date,
+    required this.isByDate,
+    required this.onAddSlots,
+    required this.onPickDate,
+    required this.onDateSelected,
+    required this.onToggleByDate,
+  });
+
+  final DateTime date;
+  final bool isByDate;
+  final VoidCallback onAddSlots;
+  final VoidCallback onPickDate;
+  final ValueChanged<DateTime> onDateSelected;
+  final ValueChanged<bool> onToggleByDate;
+
+  static const _daysShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _monthsShort = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  static const _daysFull = [
+    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final dayName = _daysFull[date.weekday - 1];
+    final monthName = _monthsShort[date.month - 1];
+    final year = date.year;
+
+    final weekStart = date.subtract(Duration(days: date.weekday - 1));
+    final weekDays = List.generate(7, (i) => weekStart.add(Duration(days: i)));
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF26204A), // App brand color
+            Color(0xFF382F6D), // Brand gradient tone
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2226204A),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top Row: Date Display + "+ Add Slots" Button
+          Row(
+            children: [
+              GestureDetector(
+                onTap: onPickDate,
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.calendar_today_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              '$dayName, ${date.day} $monthName $year',
+                              style: portalText(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: Colors.white.withValues(alpha: 0.8),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          'Tap to jump date',
+                          style: portalText(
+                            fontSize: 10.5,
+                            color: const Color(0xFFB4B0D4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              // Impressive Add Slots Pill Button
               Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
+                color: Colors.transparent,
                 child: InkWell(
-                  onTap: onAdd,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
+                  onTap: onAddSlots,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 13,
                       vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0D9488), Color(0xFF0F766E)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0D9488).withValues(alpha: 0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.add_rounded, size: 15, color: OpColors.primary),
-                        const SizedBox(width: 3),
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.25),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.add_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         Text(
                           'Add Slots',
                           style: portalText(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: OpColors.primary,
+                            color: Colors.white,
                           ),
                         ),
                       ],
@@ -574,348 +968,147 @@ class _TopControls extends StatelessWidget {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: onDate,
-                child: Container(
-                  height: 40,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: OpColors.surface,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: OpColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.calendar_month_rounded,
-                        size: 15,
-                        color: OpColors.muted,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          dateLabel,
-                          style: portalText(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: dateLabel == 'dd/mm/yyyy'
-                                ? OpColors.muted
-                                : OpColors.heading,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+
+          const SizedBox(height: 14),
+
+          // Toggle: By date / Weekly template
+          Container(
+            height: 36,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.24),
+              borderRadius: BorderRadius.circular(12),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 2,
-              child: Container(
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: OpColors.surface,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: OpColors.border),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.search_rounded,
-                        size: 15, color: OpColors.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: TextField(
-                        controller: search,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          hintText: 'Search slots...',
-                          hintStyle:
-                              portalText(fontSize: 12, color: OpColors.muted),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => onToggleByDate(true),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isByDate ? Colors.white : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                        boxShadow: isByDate
+                            ? const [
+                                BoxShadow(
+                                  color: Color(0x18000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Text(
+                        'By Date Schedule',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight:
+                              isByDate ? FontWeight.w800 : FontWeight.w600,
+                          color: isByDate
+                              ? const Color(0xFF26204A)
+                              : const Color(0xFFB4B0D4),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _Drop(
-                hint: 'All Shifts',
-                value: shift,
-                items: const [
-                  'Morning Shift',
-                  'Evening Shift',
-                  'Break Period',
-                ],
-                onChanged: onShift,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _Drop(
-                hint: 'All Statuses',
-                value: status,
-                items: const ['Available', 'Booked', 'Blocked'],
-                onChanged: onStatus,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _Drop extends StatelessWidget {
-  const _Drop({
-    required this.hint,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String hint;
-  final String? value;
-  final List<String> items;
-  final ValueChanged<String?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: OpColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: OpColors.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String?>(
-          isExpanded: true,
-          value: value,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-          style: portalText(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: OpColors.heading,
-          ),
-          hint: Text(
-            hint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: portalText(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: OpColors.secondary,
-            ),
-          ),
-          items: [
-            DropdownMenuItem<String?>(
-              value: null,
-              child: Text(
-                hint,
-                style: portalText(fontSize: 11, color: OpColors.muted),
-              ),
-            ),
-            ...items.map(
-              (e) => DropdownMenuItem<String?>(
-                value: e,
-                child: Text(
-                  e,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-          ],
-          onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-}
-
-class _StatsRow extends StatelessWidget {
-  const _StatsRow({
-    required this.total,
-    required this.dayCount,
-    required this.dayLabel,
-    required this.available,
-    required this.booked,
-    required this.hours,
-  });
-
-  final int total;
-  final int dayCount;
-  final String dayLabel;
-  final int available;
-  final int booked;
-  final String hours;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final cardWidth = ((width - 32 - 16) / 3).clamp(100.0, 140.0);
-    final items = [
-      _StatCard(
-        width: cardWidth,
-        title: 'Total OP',
-        value: '$total',
-        subtitle: 'slots',
-        valueColor: OpColors.heading,
-        icon: Icons.calendar_month_rounded,
-        iconColor: OpColors.blue,
-        iconBg: OpColors.blueTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: dayLabel,
-        value: '$dayCount',
-        subtitle: 'today',
-        valueColor: OpColors.primary,
-        icon: Icons.schedule_rounded,
-        iconColor: OpColors.primary,
-        iconBg: OpColors.primaryTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Available',
-        value: '$available',
-        subtitle: 'open',
-        valueColor: OpColors.green,
-        icon: Icons.check_circle_rounded,
-        iconColor: OpColors.green,
-        iconBg: OpColors.greenTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Booked',
-        value: '$booked',
-        subtitle: 'patients',
-        valueColor: OpColors.orange,
-        icon: Icons.groups_rounded,
-        iconColor: OpColors.orange,
-        iconBg: OpColors.orangeTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'OP Hours',
-        value: hours,
-        subtitle: 'duration',
-        valueColor: OpColors.purple,
-        icon: Icons.bolt_rounded,
-        iconColor: OpColors.purple,
-        iconBg: OpColors.purpleTint,
-      ),
-    ];
-
-    return SizedBox(
-      height: 78,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => items[i],
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.width,
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.valueColor,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-  });
-
-  final double width;
-  final String title;
-  final String value;
-  final String subtitle;
-  final Color valueColor;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE8ECF2)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: OpColors.muted,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: portalText(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor,
-                    height: 1.05,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w500,
-                    color: OpColors.muted,
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => onToggleByDate(false),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: !isByDate ? Colors.white : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                        boxShadow: !isByDate
+                            ? const [
+                                BoxShadow(
+                                  color: Color(0x18000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Text(
+                        'Weekly Template',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight:
+                              !isByDate ? FontWeight.w800 : FontWeight.w600,
+                          color: !isByDate
+                              ? const Color(0xFF26204A)
+                              : const Color(0xFFB4B0D4),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 15, color: iconColor),
+
+          const SizedBox(height: 14),
+
+          // Horizontal 7-Day Ribbon
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: weekDays.map((d) {
+              final isSelected = d.year == date.year &&
+                  d.month == date.month &&
+                  d.day == date.day;
+
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: GestureDetector(
+                    onTap: () => onDateSelected(d),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.09),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.1),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            _daysShort[d.weekday - 1],
+                            style: portalText(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: isSelected
+                                  ? const Color(0xFF64748B)
+                                  : const Color(0xFFB4B0D4),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${d.day}',
+                            style: portalText(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: isSelected
+                                  ? const Color(0xFF26204A)
+                                  : Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),
@@ -923,275 +1116,831 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _DayCard extends StatelessWidget {
-  const _DayCard({
-    required this.width,
-    required this.day,
-    required this.slots,
-    required this.selected,
-    required this.onTap,
+// ===========================================================================
+// 2. Modern Metric Filter Pills with Distinct Semantic Colors
+// ===========================================================================
+class _ModernInsightFilters extends StatelessWidget {
+  const _ModernInsightFilters({
+    required this.totalCount,
+    required this.availableCount,
+    required this.bookedCount,
+    required this.blockedCount,
+    required this.selectedStatus,
+    required this.onSelect,
   });
 
-  final double width;
-  final String day;
-  final int slots;
-  final bool selected;
-  final VoidCallback onTap;
+  final int totalCount;
+  final int availableCount;
+  final int bookedCount;
+  final int blockedCount;
+  final String? selectedStatus;
+  final ValueChanged<String?> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? OpColors.primary : Colors.white,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: selected ? OpColors.primary : const Color(0xFFE8ECF2),
+    return Row(
+      children: [
+        _pill(
+          label: 'All',
+          count: totalCount,
+          activeBg: const Color(0xFF1E293B),
+          dotColor: const Color(0xFF64748B),
+          isSelected: selectedStatus == null,
+          onTap: () => onSelect(null),
+        ),
+        const SizedBox(width: 6),
+        _pill(
+          label: 'Available',
+          count: availableCount,
+          activeBg: const Color(0xFF0F766E),
+          dotColor: const Color(0xFF14B8A6),
+          isSelected: selectedStatus == 'Available',
+          onTap: () => onSelect(
+            selectedStatus == 'Available' ? null : 'Available',
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              day,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: portalText(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: selected ? Colors.white : OpColors.heading,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '$slots Slots',
-              style: portalText(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                color: selected
-                    ? const Color(0xFF86EFAC)
-                    : OpColors.green,
-              ),
-            ),
-          ],
+        const SizedBox(width: 6),
+        _pill(
+          label: 'Booked',
+          count: bookedCount,
+          activeBg: const Color(0xFFD97706),
+          dotColor: const Color(0xFFF59E0B),
+          isSelected: selectedStatus == 'Booked',
+          onTap: () => onSelect(
+            selectedStatus == 'Booked' ? null : 'Booked',
+          ),
         ),
-      ),
+        const SizedBox(width: 6),
+        _pill(
+          label: 'Blocked',
+          count: blockedCount,
+          activeBg: const Color(0xFF64748B),
+          dotColor: const Color(0xFF94A3B8),
+          isSelected: selectedStatus == 'Blocked',
+          onTap: () => onSelect(
+            selectedStatus == 'Blocked' ? null : 'Blocked',
+          ),
+        ),
+      ],
     );
   }
-}
 
-class _DoctorChip extends StatelessWidget {
-  const _DoctorChip({
-    required this.width,
-    required this.doctor,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final double width;
-  final OpSlotDoctorChip doctor;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isAll = doctor.id == 'all';
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? OpColors.primary : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? OpColors.primary : const Color(0xFFE8ECF2),
+  Widget _pill({
+    required String label,
+    required int count,
+    required Color activeBg,
+    required Color dotColor,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          decoration: BoxDecoration(
+            color: isSelected ? activeBg : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? activeBg : const Color(0xFFE2E8F0),
+              width: 1,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            if (!isAll) ...[
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
               Container(
-                width: 18,
-                height: 18,
-                alignment: Alignment.center,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected
-                      ? Colors.white.withValues(alpha: 0.2)
-                      : doctor.color.withValues(alpha: 0.15),
-                ),
-                child: Text(
-                  doctor.initials.isEmpty ? 'D' : doctor.initials[0],
-                  style: portalText(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    color: selected ? Colors.white : doctor.color,
-                  ),
+                  borderRadius: BorderRadius.circular(2),
+                  color: isSelected ? Colors.white : dotColor,
+                  border: isSelected
+                      ? Border.all(color: Colors.white, width: 1)
+                      : null,
                 ),
               ),
               const SizedBox(width: 4),
-            ],
-            Expanded(
-              child: Text(
-                isAll ? 'All Doctors' : doctor.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: portalText(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : OpColors.heading,
-                ),
-              ),
-            ),
-            const SizedBox(width: 3),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Colors.white.withValues(alpha: 0.18)
-                    : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: Text(
-                '${doctor.slotCount}',
-                style: portalText(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : OpColors.muted,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ShiftHeader extends StatelessWidget {
-  const _ShiftHeader({
-    required this.title,
-    required this.time,
-    required this.count,
-    required this.morning,
-  });
-
-  final String title;
-  final String time;
-  final int count;
-  final bool morning;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = morning ? const Color(0xFFFFF7E8) : const Color(0xFFEFF6FF);
-    final fg = morning ? const Color(0xFF92400E) : const Color(0xFF1E3A8A);
-    final badgeBg = morning ? const Color(0xFFFDE68A) : const Color(0xFFDBEAFE);
-    final icon = morning ? Icons.wb_sunny_rounded : Icons.nights_stay_rounded;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: morning ? const Color(0xFFFCD34D) : const Color(0xFF93C5FD),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 18, color: fg),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              Flexible(
+                child: Text.rich(
+                  TextSpan(
                     children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          style: portalText(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: fg,
-                          ),
+                      TextSpan(
+                        text: label,
+                        style: portalText(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF334155),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeBg,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          time,
-                          style: portalText(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: fg,
-                          ),
+                      TextSpan(
+                        text: ' $count',
+                        style: portalText(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white.withValues(alpha: 0.9)
+                              : const Color(0xFF94A3B8),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Scheduled Sessions & Walk-ins',
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: fg.withValues(alpha: 0.75),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: OpColors.green,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count Slots',
-                style: portalText(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _BreakBanner extends StatelessWidget {
-  const _BreakBanner({
+// ===========================================================================
+// 3. Modern Search Field
+// ===========================================================================
+class _ModernSearchField extends StatelessWidget {
+  const _ModernSearchField({
+    required this.controller,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.search_rounded,
+            size: 18,
+            color: Color(0xFF94A3B8),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              style: portalText(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF0F172A),
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: 'Search doctor, time or slot...',
+                hintStyle: portalText(
+                  fontSize: 12,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            GestureDetector(
+              onTap: onClear,
+              child: const Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 4. Shift Tabs (Impressive Single-Line Segmented Bar)
+// ===========================================================================
+class _ModernShiftTabs extends StatelessWidget {
+  const _ModernShiftTabs({
+    required this.selectedShift,
+    required this.onShiftSelected,
+  });
+
+  final String? selectedShift;
+  final ValueChanged<String?> onShiftSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    const shifts = [
+      ('All', null, Icons.apps_rounded),
+      ('Morning', 'Morning', Icons.wb_sunny_rounded),
+      ('Evening', 'Evening', Icons.nightlight_round_rounded),
+      ('Break', 'Break', Icons.coffee_rounded),
+    ];
+
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: shifts.map((item) {
+          final label = item.$1;
+          final value = item.$2;
+          final icon = item.$3;
+          final isSelected = selectedShift == value;
+
+          final activeColor = switch (value) {
+            'Morning' => const Color(0xFFD97706),
+            'Evening' => const Color(0xFF4F46E5),
+            'Break' => const Color(0xFF7C3AED),
+            _ => const Color(0xFF1E293B),
+          };
+
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => onShiftSelected(value),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isSelected ? activeColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: activeColor.withValues(alpha: 0.3),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 13,
+                      color: isSelected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight:
+                              isSelected ? FontWeight.w800 : FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 5. Doctor Chips Row (Exactly 3 visible in one line, rest scroll)
+// ===========================================================================
+class _ModernDoctorChips extends StatelessWidget {
+  const _ModernDoctorChips({
+    required this.doctors,
+    required this.selectedId,
+    required this.totalSlots,
+    required this.onSelect,
+  });
+
+  final List<OpSlotDoctorChip> doctors;
+  final String selectedId;
+  final int totalSlots;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final itemWidth = (screenWidth - 48) / 3;
+
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: doctors.length,
+        separatorBuilder: (_, i) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final doc = doctors[i];
+          final isSelected = doc.id == selectedId;
+          final isAll = doc.id == 'all';
+
+          return SizedBox(
+            width: itemWidth,
+            child: GestureDetector(
+              onTap: () => onSelect(doc.id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isSelected ? const Color(0xFFF0FDFA) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFF0D9488)
+                        : const Color(0xFFE2E8F0),
+                    width: isSelected ? 1.5 : 1,
+                  ),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 11,
+                      backgroundColor: isSelected
+                          ? const Color(0xFF0D9488)
+                          : const Color(0xFFEFF6FF),
+                      child: isAll
+                          ? Icon(
+                              Icons.groups_rounded,
+                              size: 12,
+                              color: isSelected
+                                  ? Colors.white
+                                  : const Color(0xFF2563EB),
+                            )
+                          : Text(
+                              doc.name
+                                  .replaceFirst(RegExp(r'^Dr\.?\s*'), '')[0],
+                              style: portalText(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: isSelected
+                                    ? Colors.white
+                                    : const Color(0xFF2563EB),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isAll
+                                ? 'All'
+                                : doc.name
+                                    .replaceFirst(RegExp(r'^Dr\.?\s*'), ''),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 10.5,
+                              fontWeight:
+                                  isSelected ? FontWeight.w800 : FontWeight.w600,
+                              color: isSelected
+                                  ? const Color(0xFF0F766E)
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          Text(
+                            '${isAll ? totalSlots : doc.slotCount} slots',
+                            maxLines: 1,
+                            style: portalText(
+                              fontSize: 9,
+                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                              color: isSelected
+                                  ? const Color(0xFF0D9488)
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 6. Shift Section Header
+// ===========================================================================
+class _ShiftSectionTitle extends StatelessWidget {
+  const _ShiftSectionTitle({
+    required this.title,
+    required this.timeSpan,
+    required this.count,
+    required this.icon,
+    required this.iconColor,
+  });
+
+  final String title;
+  final String timeSpan;
+  final int count;
+  final IconData icon;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: iconColor),
+        const SizedBox(width: 6),
+        Text(
+          title,
+          style: portalText(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          timeSpan,
+          style: portalText(
+            fontSize: 11,
+            color: const Color(0xFF64748B),
+          ),
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE2E8F0),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '$count slots',
+            style: portalText(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ModernSlotGridCard extends StatelessWidget {
+  const _ModernSlotGridCard({
+    required this.slot,
+    required this.onBlock,
+    required this.onDelete,
+  });
+
+  final OpSlotUi slot;
+  final VoidCallback onBlock;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBlocked = slot.status == OpSlotStatus.blocked;
+    final doctorLabel = slot.doctorName.toUpperCase();
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x06000000),
+            blurRadius: 5,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: slot.statusColor,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                slot.statusLabel,
+                style: portalText(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: slot.statusColor,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '₹ ${slot.fee}',
+                  style: portalText(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+
+          Text(
+            slot.startTime,
+            style: portalText(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w900,
+              color: const Color(0xFF0F172A),
+              height: 1.0,
+            ),
+          ),
+          Text(
+            'to ${slot.endTime} · ${slot.durationMins}m',
+            style: portalText(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF94A3B8),
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            doctorLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: portalText(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF64748B),
+              letterSpacing: 0.2,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Divider(height: 1, thickness: 0.8, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 4),
+
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: onBlock,
+                  borderRadius: BorderRadius.circular(7),
+                  child: Container(
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isBlocked
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_outline_rounded,
+                          size: 11,
+                          color: const Color(0xFF475569),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          isBlocked ? 'Unblock' : 'Block',
+                          style: portalText(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF334155),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              InkWell(
+                onTap: onDelete,
+                borderRadius: BorderRadius.circular(7),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    size: 14,
+                    color: Color(0xFFDC2626),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// Slot Details Sheet Modal
+// ===========================================================================
+class _SlotDetailsSheet extends StatelessWidget {
+  const _SlotDetailsSheet({
+    required this.slot,
+    required this.onBlock,
+    required this.onDelete,
+  });
+
+  final OpSlotUi slot;
+  final VoidCallback onBlock;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE2E8F0),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                'Slot #${slot.number} Details',
+                style: portalText(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: slot.statusTint,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  slot.statusLabel,
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: slot.statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _detailRow('Doctor', slot.doctorName),
+          _detailRow('Specialization', slot.specialization),
+          _detailRow('Time Range', '${slot.startTime} – ${slot.endTime}'),
+          _detailRow('Duration',
+              '${slot.durationMins} Mins (+${slot.bufferMins}m buffer)'),
+          _detailRow('Shift', slot.shift),
+          _detailRow('Fee', '₹${slot.fee}'),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onBlock,
+                  icon: Icon(
+                    slot.status == OpSlotStatus.blocked
+                        ? Icons.lock_open_rounded
+                        : Icons.block_rounded,
+                    size: 15,
+                  ),
+                  label: Text(slot.status == OpSlotStatus.blocked
+                      ? 'Unblock Slot'
+                      : 'Block Slot'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF475569),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                  label: const Text('Delete Slot'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: portalText(
+              fontSize: 12,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          Text(
+            value,
+            style: portalText(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===========================================================================
+// 9. Modern Break Card
+// ===========================================================================
+class _ModernBreakCard extends StatelessWidget {
+  const _ModernBreakCard({
     required this.title,
     required this.subtitle,
     required this.time,
@@ -1207,374 +1956,50 @@ class _BreakBanner extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFFF5F3FF),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: OpColors.purple.withValues(alpha: 0.2)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFDDD6FE),
+        ),
       ),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: OpColors.purple,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(
-                  Icons.coffee_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            style: portalText(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: OpColors.purple,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: OpColors.purple.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'NO OP SLOTS',
-                            style: portalText(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                              color: OpColors.purple,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: OpColors.purple.withValues(alpha: 0.8),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFF7C3AED),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.coffee_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text(
-                'Break Duration',
-                style: portalText(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: OpColors.purple,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: OpColors.purple.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Text(
-                  time,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
                   style: portalText(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: OpColors.purple,
+                    color: const Color(0xFF6D28D9),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SlotCard extends StatelessWidget {
-  const _SlotCard({
-    required this.slot,
-    required this.onBook,
-    required this.onBlock,
-    required this.onDelete,
-  });
-
-  final OpSlotUi slot;
-  final VoidCallback onBook;
-  final VoidCallback onBlock;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final canBook = slot.status == OpSlotStatus.available;
-    final specColor = OpDoctorUi.specializationColor(slot.specialization);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE8ECF2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  'SLOT #${slot.number}',
+                const SizedBox(height: 2),
+                Text(
+                  '$subtitle • $time',
                   style: portalText(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF64748B),
-                    letterSpacing: 0.2,
+                    fontSize: 10.5,
+                    color: const Color(0xFF7C3AED),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '${slot.startTime} – ${slot.endTime}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: OpColors.heading,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: slot.statusTint,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 5,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: slot.statusColor,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      slot.statusLabel,
-                      style: portalText(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        color: slot.statusColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text('👨‍⚕️', style: TextStyle(fontSize: 12)),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: Text(
-                            slot.doctorName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: portalText(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: OpColors.heading,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      slot.specialization,
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: specColor,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.timer_outlined,
-                          size: 12,
-                          color: Color(0xFF94A3B8),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${slot.durationMins} Mins (+${slot.bufferMins}m)',
-                          style: portalText(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: OpColors.greenTint,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      slot.feeLabel,
-                      style: portalText(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: OpColors.green,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    'Consult Fee',
-                    style: portalText(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      color: OpColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Material(
-                  color: canBook ? OpColors.primary : const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(9),
-                  child: InkWell(
-                    onTap: canBook ? onBook : null,
-                    borderRadius: BorderRadius.circular(9),
-                    child: SizedBox(
-                      height: 32,
-                      child: Center(
-                        child: Text(
-                          'Book',
-                          style: portalText(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: canBook ? Colors.white : OpColors.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(9),
-                child: InkWell(
-                  onTap: onBlock,
-                  borderRadius: BorderRadius.circular(9),
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Text(
-                      slot.status == OpSlotStatus.blocked ? 'Open' : 'Block',
-                      style: portalText(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: OpColors.secondary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(9),
-                child: InkWell(
-                  onTap: onDelete,
-                  borderRadius: BorderRadius.circular(9),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: const Icon(
-                      Icons.delete_outline_rounded,
-                      size: 16,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1586,10 +2011,16 @@ class _GenerateSlotsSheet extends StatefulWidget {
   const _GenerateSlotsSheet({
     required this.doctors,
     required this.timeSlots,
+    required this.initialDate,
+    required this.nextSlotNumber,
+    required this.remote,
   });
 
   final List<OpSlotDoctorChip> doctors;
   final List<String> timeSlots;
+  final DateTime initialDate;
+  final int nextSlotNumber;
+  final OpSlotsRemoteDataSource remote;
 
   @override
   State<_GenerateSlotsSheet> createState() => _GenerateSlotsSheetState();
@@ -1600,28 +2031,72 @@ class _GenerateSlotsSheetState extends State<_GenerateSlotsSheet> {
   DateTime? _from;
   DateTime? _to;
   final _days = <String>{};
-  String _start = '09:00 AM';
-  String _end = '09:20 AM';
+  String _start = '10:00 AM';
+  String _end = '10:20 AM';
   int _duration = 20;
   int _gap = 5;
-  final _fee = TextEditingController(text: '300');
+  final _fee = TextEditingController(text: '500');
   String _shift = 'Morning Shift';
+  bool _isSubmitting = false;
 
   static const _week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  static const _dayMap = {
-    'Mon': 'Monday',
-    'Tue': 'Tuesday',
-    'Wed': 'Wednesday',
-    'Thu': 'Thursday',
-    'Fri': 'Friday',
-    'Sat': 'Saturday',
-    'Sun': 'Sunday',
-  };
+  static const _dayMapFull = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _from = widget.initialDate;
+    if (widget.doctors.isNotEmpty) {
+      _doctor = widget.doctors.first;
+      if (_doctor!.fee > 0) {
+        _fee.text = '${_doctor!.fee}';
+      }
+    }
+  }
 
   @override
   void dispose() {
     _fee.dispose();
     super.dispose();
+  }
+
+  String _to24Hour(String time12) {
+    final parts = time12.trim().split(' ');
+    if (parts.isEmpty) return '00:00';
+    final timeParts = parts[0].split(':');
+    var hour = int.tryParse(timeParts[0]) ?? 0;
+    final minute = timeParts.length > 1 ? (int.tryParse(timeParts[1]) ?? 0) : 0;
+    final amPm = parts.length > 1 ? parts[1].toUpperCase() : '';
+    if (amPm == 'PM' && hour < 12) hour += 12;
+    if (amPm == 'AM' && hour == 12) hour = 0;
+    return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+  }
+
+  String _addMinutesToTime(String time12, int minutes) {
+    final parts = time12.trim().split(' ');
+    if (parts.isEmpty) return time12;
+    final timeParts = parts[0].split(':');
+    var hour = int.tryParse(timeParts[0]) ?? 0;
+    var minute = timeParts.length > 1 ? (int.tryParse(timeParts[1]) ?? 0) : 0;
+    final amPm = parts.length > 1 ? parts[1].toUpperCase() : '';
+    if (amPm == 'PM' && hour < 12) hour += 12;
+    if (amPm == 'AM' && hour == 12) hour = 0;
+
+    final total = hour * 60 + minute + minutes;
+    var newHour = (total ~/ 60) % 24;
+    final newMin = total % 60;
+    final newAmPm = newHour >= 12 ? 'PM' : 'AM';
+    if (newHour > 12) newHour -= 12;
+    if (newHour == 0) newHour = 12;
+    return '${newHour.toString().padLeft(2, '0')}:${newMin.toString().padLeft(2, '0')} $newAmPm';
   }
 
   Future<void> _pickDate({required bool isFrom}) async {
@@ -1631,6 +2106,14 @@ class _GenerateSlotsSheetState extends State<_GenerateSlotsSheet> {
       initialDate: (isFrom ? _from : _to) ?? now,
       firstDate: DateTime(2024),
       lastDate: now.add(const Duration(days: 365)),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: const Color(0xFF241E47),
+              ),
+        ),
+        child: child!,
+      ),
     );
     if (picked == null) return;
     setState(() => isFrom ? _from = picked : _to = picked);
@@ -1647,318 +2130,623 @@ class _GenerateSlotsSheetState extends State<_GenerateSlotsSheet> {
       ),
     );
     if (picked == null) return;
-    setState(() => isStart ? _start = picked : _end = picked);
+    setState(() {
+      if (isStart) {
+        _start = picked;
+        _end = _addMinutesToTime(picked, _duration);
+      } else {
+        _end = picked;
+      }
+    });
+  }
+
+  Future<void> _pickDoctor() async {
+    final name = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _SimplePick(
+        title: 'Select Doctor',
+        items: widget.doctors.map((d) => d.name).toList(),
+        selected: _doctor?.name,
+      ),
+    );
+    if (name == null) return;
+    for (final d in widget.doctors) {
+      if (d.name == name) {
+        setState(() {
+          _doctor = d;
+          if (d.fee > 0) {
+            _fee.text = '${d.fee}';
+          }
+        });
+        break;
+      }
+    }
   }
 
   String _fmt(DateTime? d) => d == null
-      ? 'dd/mm/yyyy'
+      ? 'Select'
       : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-  void _generate() {
+  Future<void> _createSlotApi() async {
     if (_doctor == null) return;
-    final fee = int.tryParse(_fee.text.trim()) ?? 300;
-    final shift = _shift.startsWith('Evening') ? 'Evening' : 'Morning';
-    final days = _days.isEmpty
-        ? ['Monday']
-        : _days.map((d) => _dayMap[d]!).toList();
-    final out = <OpSlotUi>[];
-    var n = DateTime.now().millisecondsSinceEpoch % 100000;
-    for (final day in days) {
-      out.add(
-        OpSlotUi(
-          id: 'gen$n',
-          number: n % 1000,
+
+    final fee = int.tryParse(_fee.text.trim()) ??
+        (_doctor!.fee > 0 ? _doctor!.fee : 500);
+    final shift =
+        _shift.toLowerCase().contains('evening') ? 'Evening' : 'Morning';
+
+    final targetDates = <DateTime>[];
+    if (_from != null && _to != null && _to!.isAfter(_from!)) {
+      var curr = _from!;
+      while (!curr.isAfter(_to!)) {
+        final dayShort = _week[curr.weekday - 1];
+        if (_days.isEmpty || _days.contains(dayShort)) {
+          targetDates.add(curr);
+        }
+        curr = curr.add(const Duration(days: 1));
+      }
+    }
+    if (targetDates.isEmpty) {
+      targetDates.add(_from ?? widget.initialDate);
+    }
+
+    setState(() => _isSubmitting = true);
+
+    try {
+      var slotNum = widget.nextSlotNumber;
+      for (final dt in targetDates) {
+        final dayOfWeek = _dayMapFull[dt.weekday - 1];
+        final dateStr =
+            '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+        final start24 = _to24Hour(_start);
+        final end24 = _to24Hour(_end);
+
+        final payload = OpSlotUi.buildCreateSlotPayload(
+          dayOfWeek: dayOfWeek,
+          date: dateStr,
           startTime: _start,
           endTime: _end,
-          doctorId: _doctor!.id,
-          doctorName: _doctor!.name,
-          specialization: 'General Physician',
-          durationMins: _duration,
-          bufferMins: _gap,
-          fee: fee,
+          startTime24: start24,
+          endTime24: end24,
           shift: shift,
-          day: day,
-          status: OpSlotStatus.available,
+          status: 'available',
+          type: 'op',
+          doctorId: _doctor!.id.isNotEmpty ? _doctor!.id : 'DOC001',
+          doctorName: _doctor!.name,
+          doctorSpecialization: _doctor!.specialization.isNotEmpty
+              ? _doctor!.specialization
+              : 'Cardiology',
+          duration: _duration,
+          gap: _gap,
+          consultationFee: fee,
+          slotNumber: slotNum++,
+          patientName: '',
+          patientPhone: '',
+          patientAge: '',
+          patientGender: 'Male',
+          patientAddress: '',
+          purpose: '',
+          notes: 'Manual custom slot',
+          paymentStatus: 'Pending',
+        );
+
+        await widget.remote.createAppointmentSlot(payload);
+      }
+
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to create slot: $e'),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
         ),
       );
-      n++;
     }
-    Navigator.pop(context, out);
   }
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final canGenerate = _doctor != null;
+
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
       child: Container(
-        height: MediaQuery.sizeOf(context).height * 0.88,
+        height: MediaQuery.sizeOf(context).height * 0.9,
         decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          color: Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
           children: [
-            const SizedBox(height: 8),
             Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE2E8F0),
-                borderRadius: BorderRadius.circular(4),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 10, 12, 16),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF26204A), Color(0xFF382F6D)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
-              child: Row(
+              child: Column(
                 children: [
                   Container(
                     width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
+                    height: 4,
                     decoration: BoxDecoration(
-                      color: OpColors.blue,
-                      borderRadius: BorderRadius.circular(10),
+                      color: Colors.white.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Generate New Slots',
-                          style: portalText(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: OpColors.heading,
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.event_available_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Add Slots',
+                              style: portalText(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Set doctor, days, time & fee',
+                              style: portalText(
+                                fontSize: 11.5,
+                                color: const Color(0xFFB4B0D4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Colors.white,
                           ),
                         ),
-                        Text(
-                          'Bulk create by date range or days',
-                          style: portalText(fontSize: 11, color: OpColors.muted),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                children: [
+                  _section(
+                    title: 'Doctor',
+                    child: InkWell(
+                      onTap: _pickDoctor,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _doctor == null
+                                ? const Color(0xFFE2E8F0)
+                                : const Color(0xFF0D9488),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: _doctor == null
+                                  ? const Color(0xFFE2E8F0)
+                                  : const Color(0xFF0D9488),
+                              child: _doctor == null
+                                  ? const Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 16,
+                                      color: Color(0xFF64748B),
+                                    )
+                                  : Text(
+                                      _doctor!.name
+                                          .replaceFirst(
+                                              RegExp(r'^Dr\.?\s*'), '')[0]
+                                          .toUpperCase(),
+                                      style: portalText(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _doctor?.name ?? 'Select doctor',
+                                    style: portalText(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _doctor == null
+                                          ? const Color(0xFF94A3B8)
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  Text(
+                                    _doctor == null
+                                        ? 'Required to add slots'
+                                        : '${_doctor!.slotCount} existing slots',
+                                    style: portalText(
+                                      fontSize: 10.5,
+                                      color: const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 20,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Date Range',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _dateTile(
+                            label: 'From',
+                            value: _fmt(_from),
+                            filled: _from != null,
+                            onTap: () => _pickDate(isFrom: true),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: Colors.grey.shade400,
+                          ),
+                        ),
+                        Expanded(
+                          child: _dateTile(
+                            label: 'To',
+                            value: _fmt(_to),
+                            filled: _to != null,
+                            onTap: () => _pickDate(isFrom: false),
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                children: [
-                  _lbl('Select Doctor *'),
-                  _box(
-                    child: InkWell(
-                      onTap: () async {
-                        final name = await showModalBottomSheet<String>(
-                          context: context,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => _SimplePick(
-                            title: 'Select Doctor',
-                            items: widget.doctors.map((d) => d.name).toList(),
-                            selected: _doctor?.name,
-                          ),
-                        );
-                        if (name == null) return;
-                        for (final d in widget.doctors) {
-                          if (d.name == name) {
-                            setState(() => _doctor = d);
-                            break;
-                          }
-                        }
-                      },
-                      child: Row(
-                        children: [
-                          const Icon(Icons.medical_services_outlined, size: 16, color: Color(0xFF94A3B8)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _doctor?.name ?? 'Select a doctor',
-                              style: portalText(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: _doctor == null
-                                    ? const Color(0xFF94A3B8)
-                                    : OpColors.heading,
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Recurring Days',
+                    child: Row(
+                      children: _week.map((d) {
+                        final on = _days.contains(d);
+                        return Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: GestureDetector(
+                              onTap: () => setState(
+                                  () => on ? _days.remove(d) : _days.add(d)),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: on
+                                      ? const Color(0xFF241E47)
+                                      : const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: on
+                                        ? const Color(0xFF241E47)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Text(
+                                  d.substring(0, 1),
+                                  style: portalText(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: on
+                                        ? Colors.white
+                                        : const Color(0xFF64748B),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                          const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Color(0xFF94A3B8)),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Time Window',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _timeTile(
+                            label: 'Start',
+                            value: _start,
+                            onTap: () => _pickTime(isStart: true),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _timeTile(
+                            label: 'End',
+                            value: _end,
+                            onTap: () => _pickTime(isStart: false),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Slot Duration',
+                    child: _pillRow(
+                      value: _duration,
+                      options: const [15, 20, 25, 30],
+                      suffix: 'm',
+                      onChanged: (v) => setState(() {
+                        _duration = v;
+                        _end = _addMinutesToTime(_start, v);
+                      }),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Gap Between Slots',
+                    child: _pillRow(
+                      value: _gap,
+                      options: const [0, 5, 10, 15],
+                      suffix: 'm',
+                      onChanged: (v) => setState(() => _gap = v),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Consultation Fee',
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '₹',
+                              style: portalText(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF0D9488),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _fee,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly
+                              ],
+                              style: portalText(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF0F172A),
+                              ),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                isDense: true,
+                                hintText: '300',
+                                hintStyle: portalText(
+                                  fontSize: 15,
+                                  color: const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  _lbl('Date Range (Bulk)'),
-                  Row(
-                    children: [
-                      Expanded(child: _dateField('FROM', _fmt(_from), () => _pickDate(isFrom: true))),
-                      const SizedBox(width: 8),
-                      Expanded(child: _dateField('TO', _fmt(_to), () => _pickDate(isFrom: false))),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _lbl('Select Recurring Days'),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _week.map((d) {
-                      final on = _days.contains(d);
-                      return GestureDetector(
-                        onTap: () => setState(() => on ? _days.remove(d) : _days.add(d)),
-                        child: Container(
-                          width: 40,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: on ? OpColors.primary : Colors.white,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: on ? OpColors.primary : const Color(0xFFE2E8F0)),
-                          ),
-                          child: Text(
-                            d,
-                            style: portalText(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: on ? Colors.white : OpColors.secondary,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _lbl('Start Time *'),
-                            _box(
-                              child: InkWell(
-                                onTap: () => _pickTime(isStart: true),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.schedule_rounded, size: 15, color: Color(0xFF94A3B8)),
-                                    const SizedBox(width: 6),
-                                    Text(_start, style: portalText(fontSize: 13, fontWeight: FontWeight.w700)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                  const SizedBox(height: 12),
+                  _section(
+                    title: 'Shift',
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _lbl('End Time *'),
-                            _box(
-                              child: InkWell(
-                                onTap: () => _pickTime(isStart: false),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.schedule_rounded, size: 15, color: Color(0xFF94A3B8)),
-                                    const SizedBox(width: 6),
-                                    Text(_end, style: portalText(fontSize: 13, fontWeight: FontWeight.w700)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _lbl('Slot Duration (Minutes) *'),
-                  _numChips(
-                    value: _duration,
-                    options: const [15, 20, 25, 30],
-                    onChanged: (v) => setState(() => _duration = v),
-                  ),
-                  const SizedBox(height: 10),
-                  _lbl('Gap Between Slots (Minutes)'),
-                  _numChips(
-                    value: _gap,
-                    options: const [0, 5, 10, 15],
-                    onChanged: (v) => setState(() => _gap = v),
-                  ),
-                  const SizedBox(height: 10),
-                  _lbl('Consultation Fee (₹) *'),
-                  _box(
-                    child: TextField(
-                      controller: _fee,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      style: portalText(fontSize: 13.5, fontWeight: FontWeight.w700),
-                      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _lbl('Shift Category *'),
-                  _box(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: _shift,
-                        items: const [
-                          'Morning Shift',
-                          'Evening Shift',
-                          'Break Period',
-                        ]
-                            .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                            .toList(),
-                        onChanged: (v) => setState(() => _shift = v ?? _shift),
+                      child: Row(
+                        children: [
+                          _shiftTab('Morning', Icons.wb_sunny_rounded,
+                              const Color(0xFFD97706)),
+                          _shiftTab('Evening', Icons.nightlight_round_rounded,
+                              const Color(0xFF4F46E5)),
+                          _shiftTab('Break', Icons.coffee_rounded,
+                              const Color(0xFF7C3AED)),
+                        ],
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x08000000),
+                    blurRadius: 10,
+                    offset: Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
                 child: Row(
                   children: [
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () => Navigator.pop(context),
                         style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(42),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                          minimumSize: const Size.fromHeight(46),
+                          foregroundColor: const Color(0xFF475569),
+                          side: const BorderSide(color: Color(0xFFE2E8F0)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
-                        child: Text('Cancel', style: portalText(fontWeight: FontWeight.w700)),
+                        child: Text(
+                          'Cancel',
+                          style: portalText(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     Expanded(
                       flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: _doctor == null ? null : _generate,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(
-                          'Generate Slots',
-                          style: portalText(fontWeight: FontWeight.w800, color: Colors.white),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: OpColors.blue,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          minimumSize: const Size.fromHeight(42),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: (canGenerate && !_isSubmitting)
+                              ? _createSlotApi
+                              : null,
+                          borderRadius: BorderRadius.circular(14),
+                          child: Opacity(
+                            opacity: (canGenerate && !_isSubmitting) ? 1 : 0.45,
+                            child: Container(
+                              height: 46,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF0D9488),
+                                    Color(0xFF0F766E),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: (canGenerate && !_isSubmitting)
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFF0D9488)
+                                              .withValues(alpha: 0.35),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              alignment: Alignment.center,
+                              child: _isSubmitting
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.25),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.add_rounded,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Add Slots',
+                                          style: portalText(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1972,102 +2760,258 @@ class _GenerateSlotsSheetState extends State<_GenerateSlotsSheet> {
     );
   }
 
-  Widget _lbl(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: 5),
-        child: Text(
-          t,
-          style: portalText(fontSize: 11, fontWeight: FontWeight.w700, color: OpColors.secondary),
-        ),
-      );
-
-  Widget _box({required Widget child}) => Container(
-        constraints: const BoxConstraints(minHeight: 42),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        alignment: Alignment.centerLeft,
-        child: child,
-      );
-
-  Widget _dateField(String label, String value, VoidCallback onTap) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: portalText(fontSize: 10, fontWeight: FontWeight.w700, color: OpColors.muted)),
-          const SizedBox(height: 4),
-          _box(
-            child: InkWell(
-              onTap: onTap,
-              child: Row(
-                children: [
-                  const Icon(Icons.calendar_month_rounded, size: 15, color: Color(0xFF94A3B8)),
-                  const SizedBox(width: 6),
-                  Text(
-                    value,
-                    style: portalText(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: value == 'dd/mm/yyyy' ? const Color(0xFF94A3B8) : OpColors.heading,
+  Widget _shiftTab(String label, IconData icon, Color active) {
+    final value = '$label ${label == 'Break' ? 'Period' : 'Shift'}';
+    final selected = _shift.startsWith(label);
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _shift = value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? active : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: active.withValues(alpha: 0.28),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
                     ),
-                  ),
-                ],
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: selected ? Colors.white : const Color(0xFF64748B),
               ),
-            ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? Colors.white : const Color(0xFF475569),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _section({required String title, required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x05000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
           ),
         ],
-      );
-
-  Widget _numChips({
-    required int value,
-    required List<int> options,
-    required ValueChanged<int> onChanged,
-  }) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 72,
-          child: _box(
-            child: Text(
-              '$value mins',
-              style: portalText(fontSize: 12.5, fontWeight: FontWeight.w700),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: portalText(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF64748B),
+              letterSpacing: 0.2,
             ),
           ),
+          const SizedBox(height: 10),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _dateTile({
+    required String label,
+    required String value,
+    required bool filled,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Wrap(
-            spacing: 6,
-            children: options.map((o) {
-              final on = o == value;
-              return GestureDetector(
-                onTap: () => onChanged(o),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: on ? OpColors.blue : Colors.white,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: on ? OpColors.blue : const Color(0xFFE2E8F0)),
-                  ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label.toUpperCase(),
+              style: portalText(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(
+                  Icons.calendar_today_rounded,
+                  size: 13,
+                  color: filled
+                      ? const Color(0xFF241E47)
+                      : const Color(0xFF94A3B8),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
                   child: Text(
-                    '${o}m',
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: portalText(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: on ? Colors.white : OpColors.secondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: filled
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF94A3B8),
                     ),
                   ),
                 ),
-              );
-            }).toList(),
-          ),
+              ],
+            ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _timeTile({
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label.toUpperCase(),
+              style: portalText(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 14,
+                  color: Color(0xFF241E47),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pillRow({
+    required int value,
+    required List<int> options,
+    required String suffix,
+    required ValueChanged<int> onChanged,
+  }) {
+    return Row(
+      children: options.map((o) {
+        final on = o == value;
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: GestureDetector(
+              onTap: () => onChanged(o),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: on ? const Color(0xFF241E47) : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color:
+                        on ? const Color(0xFF241E47) : const Color(0xFFE2E8F0),
+                  ),
+                  boxShadow: on
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFF241E47)
+                                .withValues(alpha: 0.22),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  '$o$suffix',
+                  style: portalText(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: on ? Colors.white : const Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 }
 
+// ===========================================================================
+// 11. Simple Pick Modal
+// ===========================================================================
 class _SimplePick extends StatelessWidget {
   const _SimplePick({
     required this.title,
@@ -2084,7 +3028,8 @@ class _SimplePick extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
         decoration: const BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
@@ -2095,7 +3040,9 @@ class _SimplePick extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
-                  Text(title, style: portalText(fontSize: 15, fontWeight: FontWeight.w800)),
+                  Text(title,
+                      style: portalText(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
                   const Spacer(),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
@@ -2118,10 +3065,13 @@ class _SimplePick extends StatelessWidget {
                       style: portalText(
                         fontSize: 13.5,
                         fontWeight: on ? FontWeight.w800 : FontWeight.w600,
-                        color: on ? OpColors.primary : OpColors.heading,
+                        color: on ? const Color(0xFF241E47) : OpColors.heading,
                       ),
                     ),
-                    trailing: on ? const Icon(Icons.check_rounded, size: 18, color: OpColors.primary) : null,
+                    trailing: on
+                        ? const Icon(Icons.check_rounded,
+                            size: 18, color: Color(0xFF241E47))
+                        : null,
                     onTap: () => Navigator.pop(context, item),
                   );
                 },

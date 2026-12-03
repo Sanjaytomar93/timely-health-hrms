@@ -59,9 +59,17 @@ class SalarySummaryModel {
       baseCalculatedSalary: _asDouble(json['baseCalculatedSalary']),
       finalPay: _asDouble(json['finalPay']),
       otAmount: _asDouble(json['otAmount']),
-      compOffEarned: _asDouble(json['compOffEarned']),
-      compOffUsed: _asDouble(json['compOffUsed']),
-      compOffBalance: _asDouble(json['compOffBalance']),
+      compOffEarned: _asDouble(
+        json['compOffEarned'] ?? json['earnedCompOff'] ?? json['compOffTaken'],
+      ),
+      compOffUsed: _asDouble(
+        json['compOffUsed'] ?? json['usedCompOff'] ?? leaves['COFF'],
+      ),
+      compOffBalance: _asDouble(
+        json['compOffEarned'] ?? json['earnedCompOff'] ?? json['compOffTaken'],
+      ) - _asDouble(
+        json['compOffUsed'] ?? json['usedCompOff'] ?? leaves['COFF'],
+      ),
       isCurrentMonth: json['isCurrentMonth'] == true,
       canDownload: json['canDownload'] == true,
       invoiceUrl: _invoiceUrl(json['invoiceUrl']),

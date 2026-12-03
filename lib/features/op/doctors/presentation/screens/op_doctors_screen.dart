@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/core/widgets/shimmer.dart';
+import 'package:timelay_health/features/op/doctors/data/datasources/op_doctors_remote_datasource.dart';
 import 'package:timelay_health/features/op/doctors/presentation/models/op_doctors_ui.dart';
 import 'package:timelay_health/features/op/doctors/presentation/screens/op_add_doctor_screen.dart';
+import 'package:timelay_health/features/op/doctors/presentation/utils/op_doctors_export.dart';
 import 'package:timelay_health/features/op/appointments/presentation/screens/op_appointment_slots_screen.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
@@ -25,8 +27,11 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
   ];
 
   final _search = TextEditingController();
-  late List<OpDoctorUi> _doctors;
-  late final List<String> _specializations;
+  final OpDoctorsRemoteDataSource _remote = OpDoctorsRemoteDataSource();
+  List<OpDoctorUi> _doctors = const [];
+  List<String> _specializations = List.of(OpDoctorsUi.defaultSpecializations);
+  bool _isLoading = false;
+  int _requestId = 0;
 
   String _query = '';
   String? _specialization;
@@ -36,10 +41,8 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
   @override
   void initState() {
     super.initState();
-    final demo = OpDoctorsUi.demo;
-    _doctors = List.of(demo.doctors);
-    _specializations = List.of(demo.specializations);
     _search.addListener(() => setState(() => _query = _search.text.trim()));
+    _loadDoctors();
   }
 
   @override
@@ -81,12 +84,32 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
     );
   }
 
-  Future<void> _refresh() async {
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
-    setState(() => _doctors = List.of(OpDoctorsUi.demo.doctors));
-    _snack('Doctors list refreshed');
+  Future<void> _loadDoctors({bool showLoading = true}) async {
+    final requestId = ++_requestId;
+    if (showLoading && mounted) setState(() => _isLoading = true);
+    try {
+      final response = await _remote.getAllDoctors();
+      if (!mounted || requestId != _requestId) return;
+      final doctors =
+          response.doctors.map(OpDoctorUi.fromJson).toList(growable: false);
+      final specs = <String>{
+        ...OpDoctorsUi.defaultSpecializations,
+        ...doctors.map((d) => d.specialization).where((s) => s.isNotEmpty),
+      }.toList()
+        ..sort();
+      setState(() {
+        _doctors = doctors;
+        _specializations = specs;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() => _isLoading = false);
+      _snack('Unable to load doctors');
+    }
   }
+
+  Future<void> _refresh() => _loadDoctors(showLoading: false);
 
   void _openSlots() {
     Navigator.of(context).push(
@@ -105,26 +128,33 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
     );
   }
 
-  void _exportCsv() {
+  Future<void> _exportDoctors() async {
     final rows = _filtered;
     if (rows.isEmpty) {
       _snack('No records to export');
       return;
     }
-    final buf = StringBuffer(
-      'S.No,Doctor,Phone,Email,Specialization,Qualification,Experience,Fee,Schedule,Status,Joined\n',
-    );
-    for (var i = 0; i < rows.length; i++) {
-      final d = rows[i];
-      buf.writeln(
-        '${i + 1},"${d.name}",${d.phone},${d.email},${d.specialization},'
-        '${d.qualification},${d.experienceYrs},${d.fee},'
-        '"${d.scheduleDays.join(' ')} ${d.scheduleTime}",${d.statusLabel},'
-        '"${d.joinedAt}"',
+    final action = await OpDoctorsExport.showActionSheet(context);
+    if (action == null || !mounted) return;
+    try {
+      final path = await OpDoctorsExport.export(
+        doctors: rows,
+        action: action,
       );
+      if (!mounted) return;
+      if (action == CampPdfAction.share) {
+        _snack('Doctor records shared');
+      } else {
+        _snack(
+          path == null || path.isEmpty
+              ? 'Doctor records downloaded'
+              : 'Saved: ${path.split('/').last}',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''));
     }
-    Clipboard.setData(ClipboardData(text: buf.toString()));
-    _snack('CSV copied (${rows.length} records)');
   }
 
   Future<void> _openAddOrEdit([OpDoctorUi? existing]) async {
@@ -148,9 +178,11 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
     setState(() {
       final idx = _doctors.indexWhere((d) => d.id == result.id);
       if (idx >= 0) {
-        _doctors[idx] = result;
+        final updated = List.of(_doctors);
+        updated[idx] = result;
+        _doctors = updated;
       } else {
-        _doctors.insert(0, result);
+        _doctors = [result, ..._doctors];
       }
     });
     _snack(existing == null ? 'Doctor added' : 'Doctor updated');
@@ -161,27 +193,8 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _DoctorDetailSheet(
-        doctor: doctor,
-        onEdit: () {
-          Navigator.pop(context);
-          _openAddOrEdit(doctor);
-        },
-        onToggleStatus: () {
-          Navigator.pop(context);
-          _toggleStatus(doctor);
-        },
-      ),
+      builder: (_) => _DoctorDetailSheet(doctor: doctor),
     );
-  }
-
-  void _toggleStatus(OpDoctorUi doctor) {
-    setState(() {
-      final idx = _doctors.indexWhere((d) => d.id == doctor.id);
-      if (idx < 0) return;
-      _doctors[idx] = doctor.copyWith(active: !doctor.active);
-    });
-    _snack(doctor.active ? 'Doctor set inactive' : 'Doctor set active');
   }
 
   Future<void> _deleteDoctor(OpDoctorUi doctor) async {
@@ -216,8 +229,17 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       ),
     );
     if (ok != true) return;
-    setState(() => _doctors.removeWhere((d) => d.id == doctor.id));
-    _snack('Doctor deleted');
+    try {
+      await _remote.deleteDoctor(doctor.id);
+      if (!mounted) return;
+      setState(
+        () => _doctors = _doctors.where((d) => d.id != doctor.id).toList(),
+      );
+      _snack('Doctor deleted');
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    }
   }
 
   @override
@@ -241,7 +263,9 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
               color: OpColors.primary,
               onRefresh: _refresh,
               child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
                 slivers: [
                   SliverToBoxAdapter(
                     child: Padding(
@@ -279,7 +303,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                           ),
                           const SizedBox(height: 12),
                           _ActionButtons(
-                            onExport: _exportCsv,
+                            onExport: _exportDoctors,
                             onSlots: _openSlots,
                             onAdd: () => _openAddOrEdit(),
                           ),
@@ -317,7 +341,12 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                       ),
                     ),
                   ),
-                  if (filtered.isEmpty)
+                  if (_isLoading && _doctors.isEmpty)
+                    const SliverPadding(
+                      padding: EdgeInsets.fromLTRB(18, 0, 18, 12),
+                      sliver: SliverToBoxAdapter(child: _DoctorsShimmerList()),
+                    )
+                  else if (filtered.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: _EmptyDoctorsState(
@@ -442,12 +471,9 @@ class _ContentFilterRow extends StatelessWidget {
         const SizedBox(width: 6),
         Expanded(
           flex: 2,
-          child: _ContentDropdown(
-            icon: Icons.filter_alt_outlined,
-            hint: 'Status',
-            value: status,
-            items: const ['Active', 'Inactive'],
-            onChanged: onStatus,
+          child: _StatusFilterChip(
+            status: status,
+            onStatus: onStatus,
           ),
         ),
         const SizedBox(width: 6),
@@ -864,6 +890,177 @@ class _SpecPickerSheetState extends State<_SpecPickerSheet> {
   }
 }
 
+class _StatusFilterChip extends StatelessWidget {
+  const _StatusFilterChip({
+    required this.status,
+    required this.onStatus,
+  });
+
+  final String? status;
+  final ValueChanged<String?> onStatus;
+
+  static const _options = ['All Status', 'Active', 'Inactive'];
+
+  Future<void> _openPicker(BuildContext context) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2E8F0),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Select Status',
+                  style: portalText(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: OpColors.heading,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final option in _options) ...[
+                if (option != _options.first) const SizedBox(height: 8),
+                Material(
+                  color: (status == null && option == 'All Status') ||
+                          status == option
+                      ? OpColors.primaryTint
+                      : const Color(0xFFF8F9FC),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    onTap: () => Navigator.pop(ctx, option),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            option == 'Active'
+                                ? Icons.verified_user_outlined
+                                : option == 'Inactive'
+                                    ? Icons.person_off_outlined
+                                    : Icons.filter_alt_outlined,
+                            size: 18,
+                            color: (status == null && option == 'All Status') ||
+                                    status == option
+                                ? OpColors.primary
+                                : OpColors.muted,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              option,
+                              style: portalText(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: OpColors.heading,
+                              ),
+                            ),
+                          ),
+                          if ((status == null && option == 'All Status') ||
+                              status == option)
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 18,
+                              color: OpColors.primary,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    onStatus(picked == 'All Status' ? null : picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = status != null;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: () => _openPicker(context),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? OpColors.primary : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.filter_alt_outlined,
+                size: 14,
+                color: active ? OpColors.primary : const Color(0xFF94A3B8),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  active ? status! : 'All Status',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: active ? OpColors.primary : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+              if (active)
+                GestureDetector(
+                  onTap: () => onStatus(null),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: OpColors.primary,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: Color(0xFF94A3B8),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MonthFilterChip extends StatelessWidget {
   const _MonthFilterChip({
     required this.month,
@@ -1172,77 +1369,6 @@ class _MonthPickerSheet extends StatelessWidget {
   }
 }
 
-class _ContentDropdown extends StatelessWidget {
-  const _ContentDropdown({
-    required this.icon,
-    required this.hint,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final IconData icon;
-  final String hint;
-  final String? value;
-  final List<String> items;
-  final ValueChanged<String?> onChanged;
-
-  static const _clear = '__clear__';
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          isExpanded: true,
-          value: value,
-          hint: Row(
-            children: [
-              Icon(icon, size: 14, color: const Color(0xFF94A3B8)),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  hint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-          style: portalText(fontSize: 11, fontWeight: FontWeight.w700, color: OpColors.heading),
-          items: [
-            if (value != null)
-              DropdownMenuItem(
-                value: _clear,
-                child: Text('Clear', style: portalText(fontSize: 12, color: const Color(0xFF94A3B8))),
-              ),
-            ...items.map(
-              (e) => DropdownMenuItem(
-                value: e,
-                child: Text(e, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-          ],
-          onChanged: (v) => onChanged(v == null || v == _clear ? null : v),
-        ),
-      ),
-    );
-  }
-}
-
 class _ActionButtons extends StatelessWidget {
   const _ActionButtons({required this.onExport, required this.onSlots, required this.onAdd});
   final VoidCallback onExport;
@@ -1255,7 +1381,7 @@ class _ActionButtons extends StatelessWidget {
       children: [
         Expanded(
           child: _PillAction(
-            label: 'Export CSV',
+            label: 'Export',
             icon: Icons.file_download_outlined,
             bg: const Color(0xFF0F766E),
             onTap: onExport,
@@ -1347,19 +1473,19 @@ class _StatsRow extends StatelessWidget {
     final items = [
       _StatCard(
         width: cardWidth,
-        title: 'Total',
+        title: 'TOTAL DOCTORS',
         value: '$total',
-        subtitle: 'doctors',
+        subtitle: 'all registered',
         valueColor: OpColors.heading,
-        icon: Icons.person_outline_rounded,
+        icon: Icons.groups_rounded,
         iconColor: OpColors.blue,
         iconBg: OpColors.blueTint,
       ),
       _StatCard(
         width: cardWidth,
-        title: 'Active',
+        title: 'ACTIVE DOCTORS',
         value: '$active',
-        subtitle: 'booking',
+        subtitle: 'available for booking',
         valueColor: OpColors.green,
         icon: Icons.verified_user_outlined,
         iconColor: OpColors.green,
@@ -1367,9 +1493,9 @@ class _StatsRow extends StatelessWidget {
       ),
       _StatCard(
         width: cardWidth,
-        title: 'Inactive',
+        title: 'INACTIVE',
         value: '$inactive',
-        subtitle: 'paused',
+        subtitle: 'temporarily paused',
         valueColor: OpColors.orange,
         icon: Icons.person_off_outlined,
         iconColor: OpColors.orange,
@@ -1377,9 +1503,9 @@ class _StatsRow extends StatelessWidget {
       ),
       _StatCard(
         width: cardWidth,
-        title: 'Specialties',
+        title: 'SPECIALIZATIONS',
         value: '$specializations',
-        subtitle: 'fields',
+        subtitle: 'medical specialties',
         valueColor: OpColors.purple,
         icon: Icons.workspace_premium_outlined,
         iconColor: OpColors.purple,
@@ -1387,9 +1513,9 @@ class _StatsRow extends StatelessWidget {
       ),
       _StatCard(
         width: cardWidth,
-        title: 'Filtered',
+        title: 'FILTERED RECORDS',
         value: '$filtered',
-        subtitle: 'matching',
+        subtitle: 'matching filters',
         valueColor: OpColors.heading,
         icon: Icons.filter_alt_rounded,
         iconColor: OpColors.green,
@@ -1401,6 +1527,7 @@ class _StatsRow extends StatelessWidget {
       height: 78,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
         itemCount: items.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) => items[i],
@@ -1451,18 +1578,32 @@ class _StatCard extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: portalText(fontSize: 10, fontWeight: FontWeight.w600, color: OpColors.muted),
+                  style: portalText(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: OpColors.muted,
+                    letterSpacing: 0.2,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: portalText(fontSize: 18, fontWeight: FontWeight.w800, color: valueColor, height: 1.05),
+                  style: portalText(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: valueColor,
+                    height: 1.05,
+                  ),
                 ),
                 Text(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: portalText(fontSize: 9.5, fontWeight: FontWeight.w500, color: OpColors.muted),
+                  style: portalText(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w500,
+                    color: OpColors.muted,
+                  ),
                 ),
               ],
             ),
@@ -1471,7 +1612,10 @@ class _StatCard extends StatelessWidget {
             width: 28,
             height: 28,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: Icon(icon, size: 15, color: iconColor),
           ),
         ],
@@ -1667,6 +1811,99 @@ class _StatusBadgeState extends State<_StatusBadge>
   }
 }
 
+class _DoctorsShimmerList extends StatelessWidget {
+  const _DoctorsShimmerList();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Shimmer(
+      baseColor: Color(0xFFE8EAF0),
+      highlightColor: Color(0xFFF8F9FC),
+      child: Column(
+        children: [
+          _DoctorShimmerCard(),
+          SizedBox(height: 12),
+          _DoctorShimmerCard(),
+          SizedBox(height: 12),
+          _DoctorShimmerCard(),
+          SizedBox(height: 12),
+          _DoctorShimmerCard(),
+        ],
+      ),
+    );
+  }
+}
+
+class _DoctorShimmerCard extends StatelessWidget {
+  const _DoctorShimmerCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(color: Color(0x142A2456), blurRadius: 16, offset: Offset(0, 6)),
+        ],
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ShimmerBox(height: 46, circle: true),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ShimmerBox(width: 150, height: 14),
+                    SizedBox(height: 8),
+                    ShimmerBox(width: 100, height: 22, radius: 20),
+                  ],
+                ),
+              ),
+              ShimmerBox(width: 58, height: 22, radius: 20),
+            ],
+          ),
+          SizedBox(height: 12),
+          ShimmerBox(width: double.infinity, height: 64, radius: 12),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+              SizedBox(width: 5),
+              Expanded(child: ShimmerBox(height: 30, radius: 8)),
+            ],
+          ),
+          SizedBox(height: 10),
+          ShimmerBox(width: 140, height: 12),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: ShimmerBox(width: double.infinity, height: 12)),
+              SizedBox(width: 8),
+              ShimmerBox(width: 32, height: 28, radius: 8),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DoctorCard extends StatelessWidget {
   const _DoctorCard({
     required this.doctor,
@@ -1686,202 +1923,250 @@ class _DoctorCard extends StatelessWidget {
     final specTint = OpDoctorUi.specializationTint(doctor.specialization);
     final letter = doctor.name.trim().isEmpty ? 'D' : doctor.name.trim()[0].toUpperCase();
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onView,
+    final qualification =
+        doctor.qualification.trim().isEmpty ? '—' : doctor.qualification.trim();
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: const [
-              BoxShadow(color: Color(0x142A2456), blurRadius: 16, offset: Offset(0, 6)),
-              BoxShadow(color: Color(0x0A1C1B29), blurRadius: 4, offset: Offset(0, 1)),
-            ],
-          ),
-          child: Column(
+        boxShadow: const [
+          BoxShadow(color: Color(0x142A2456), blurRadius: 16, offset: Offset(0, 6)),
+          BoxShadow(color: Color(0x0A1C1B29), blurRadius: 4, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: doctor.avatarColor),
-                    child: Text(
-                      letter,
-                      style: portalText(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          doctor.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: portalText(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(color: specTint, borderRadius: BorderRadius.circular(20)),
-                          child: Text(
-                            doctor.specialization,
-                            style: portalText(fontSize: 11, fontWeight: FontWeight.w700, color: specColor),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _StatusBadge(active: doctor.active),
-                ],
-              ),
-              const SizedBox(height: 12),
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(color: const Color(0xFFF8F9FC), borderRadius: BorderRadius.circular(12)),
-                child: Row(
-                  children: [
-                    Expanded(child: _InfoCell(label: 'Qualification', value: doctor.qualification)),
-                    Expanded(child: _InfoCell(label: 'Experience', value: doctor.experienceLabel)),
-                    Expanded(child: _InfoCell(label: 'Consult Fee', value: doctor.feeLabel, valueColor: const Color(0xFF16A34A))),
-                  ],
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: doctor.avatarColor),
+                child: Text(
+                  letter,
+                  style: portalText(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  for (final day in OpDoctorsUi.weekDays) ...[
-                    if (day != OpDoctorsUi.weekDays.first) const SizedBox(width: 5),
-                    Expanded(
-                      child: Container(
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: doctor.scheduleDays.contains(day) ? const Color(0xFFF1F3F8) : Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: doctor.scheduleDays.contains(day) ? const Color(0xFFE6E9F0) : const Color(0xFFE5E7EB),
-                          ),
-                        ),
-                        child: Text(
-                          day,
-                          style: portalText(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: doctor.scheduleDays.contains(day) ? const Color(0xFF334155) : const Color(0xFF94A3B8),
-                          ),
-                        ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      doctor.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: specTint, borderRadius: BorderRadius.circular(20)),
+                      child: Text(
+                        doctor.specialization,
+                        style: portalText(fontSize: 11, fontWeight: FontWeight.w700, color: specColor),
                       ),
                     ),
                   ],
-                ],
+                ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.access_time_rounded, size: 15, color: Color(0xFF94A3B8)),
-                  const SizedBox(width: 6),
-                  Text(
-                    doctor.scheduleTime,
-                    style: portalText(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
+              const SizedBox(width: 8),
+              _StatusBadge(active: doctor.active),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8F9FC),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _InfoCell(
+                    label: 'Qualification',
+                    value: qualification,
+                    align: TextAlign.left,
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
+                ),
+                Expanded(
+                  child: _InfoCell(
+                    label: 'Experience',
+                    value: doctor.experienceLabel,
+                    align: TextAlign.center,
+                  ),
+                ),
+                Expanded(
+                  child: _InfoCell(
+                    label: 'Consult Fee',
+                    value: doctor.feeLabel,
+                    valueColor: const Color(0xFF16A34A),
+                    align: TextAlign.right,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (final day in OpDoctorsUi.weekDays) ...[
+                if (day != OpDoctorsUi.weekDays.first) const SizedBox(width: 5),
+                Expanded(
+                  child: Container(
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: doctor.scheduleDays.contains(day) ? const Color(0xFFF1F3F8) : Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: doctor.scheduleDays.contains(day)
+                            ? const Color(0xFFE6E9F0)
+                            : const Color(0xFFE5E7EB),
+                      ),
+                    ),
                     child: Text(
-                      'Joined: ${doctor.joinedAt}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: portalText(fontSize: 11, fontWeight: FontWeight.w500, color: const Color(0xFF94A3B8)),
+                      day,
+                      style: portalText(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: doctor.scheduleDays.contains(day)
+                            ? const Color(0xFF334155)
+                            : const Color(0xFF94A3B8),
+                      ),
                     ),
                   ),
-                  SizedBox(
-                    width: 96,
-                    height: 19,
-                    child: Stack(
-                      children: [
-                        SvgPicture.asset(
-                          'assets/icons/issues/frame_36_actions.svg',
-                          width: 96,
-                          height: 19,
-                        ),
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: 32,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onView,
-                          ),
-                        ),
-                        Positioned(
-                          left: 32,
-                          top: 0,
-                          bottom: 0,
-                          width: 32,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onEdit,
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: 32,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onDelete,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.access_time_rounded, size: 15, color: Color(0xFF94A3B8)),
+              const SizedBox(width: 6),
+              Text(
+                doctor.scheduleTime,
+                style: portalText(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Joined: ${doctor.joinedAt}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(fontSize: 11, fontWeight: FontWeight.w500, color: const Color(0xFF94A3B8)),
+                ),
+              ),
+              SizedBox(
+                width: 96,
+                height: 19,
+                child: Stack(
+                  children: [
+                    SvgPicture.asset(
+                      'assets/icons/issues/frame_36_actions.svg',
+                      width: 96,
+                      height: 19,
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 32,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onView,
+                      ),
+                    ),
+                    Positioned(
+                      left: 32,
+                      top: 0,
+                      bottom: 0,
+                      width: 32,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onEdit,
+                      ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 32,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onDelete,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
 class _InfoCell extends StatelessWidget {
-  const _InfoCell({required this.label, required this.value, this.valueColor});
+  const _InfoCell({
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.align = TextAlign.left,
+  });
+
   final String label;
   final String value;
   final Color? valueColor;
+  final TextAlign align;
 
   @override
   Widget build(BuildContext context) {
+    final cross = switch (align) {
+      TextAlign.center => CrossAxisAlignment.center,
+      TextAlign.right => CrossAxisAlignment.end,
+      _ => CrossAxisAlignment.start,
+    };
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: cross,
       children: [
-        Text(label, style: portalText(fontSize: 10, fontWeight: FontWeight.w500, color: const Color(0xFF94A3B8))),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: align,
+          style: portalText(
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
+            color: const Color(0xFF94A3B8),
+          ),
+        ),
         const SizedBox(height: 3),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: portalText(fontSize: 13, fontWeight: FontWeight.w800, color: valueColor ?? const Color(0xFF0F172A)),
+          textAlign: align,
+          style: portalText(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: valueColor ?? const Color(0xFF0F172A),
+          ),
         ),
       ],
     );
@@ -1889,15 +2174,9 @@ class _InfoCell extends StatelessWidget {
 }
 
 class _DoctorDetailSheet extends StatefulWidget {
-  const _DoctorDetailSheet({
-    required this.doctor,
-    required this.onEdit,
-    required this.onToggleStatus,
-  });
+  const _DoctorDetailSheet({required this.doctor});
 
   final OpDoctorUi doctor;
-  final VoidCallback onEdit;
-  final VoidCallback onToggleStatus;
 
   @override
   State<_DoctorDetailSheet> createState() => _DoctorDetailSheetState();
@@ -1906,14 +2185,14 @@ class _DoctorDetailSheet extends StatefulWidget {
 class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
   bool _obscurePassword = true;
 
-  // Demo login password until API wires real credentials.
-  String get _password => 'Doctor@${widget.doctor.id}';
+  String get _password {
+    final value = widget.doctor.password.trim();
+    return value.isEmpty ? '—' : value;
+  }
 
   @override
   Widget build(BuildContext context) {
     final doctor = widget.doctor;
-    final onEdit = widget.onEdit;
-    final onToggleStatus = widget.onToggleStatus;
     final specColor = OpDoctorUi.specializationColor(doctor.specialization);
     final specTint = OpDoctorUi.specializationTint(doctor.specialization);
     final letter = doctor.name.trim().isEmpty ? 'D' : doctor.name.trim()[0].toUpperCase();
@@ -1922,21 +2201,26 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
     final email = doctor.email.trim().isEmpty ? 'Not set' : doctor.email.trim();
     final qual = doctor.qualification.trim().isEmpty ? 'N/A' : doctor.qualification.trim();
 
-    return Container(
-      margin: const EdgeInsets.only(top: 40),
-      decoration: const BoxDecoration(
-        color: Color(0xFFF7F8FC),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFFF7F8FC),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(bottom: bottomPad + 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 22),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 18),
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
@@ -1947,58 +2231,18 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                   ),
                   child: Column(
                     children: [
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
                       Row(
                         children: [
+                          const Spacer(),
                           Container(
-                            width: 36,
-                            height: 36,
-                            alignment: Alignment.center,
+                            width: 40,
+                            height: 4,
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                            child: const Icon(
-                              Icons.health_and_safety_rounded,
-                              size: 18,
-                              color: Colors.white,
+                              color: Colors.white.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(4),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Doctor Profile',
-                                  style: portalText(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                    height: 1.15,
-                                  ),
-                                ),
-                                Text(
-                                  'ID: ${doctor.id}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: portalText(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.white.withValues(alpha: 0.75),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          const Spacer(),
                           IconButton(
                             onPressed: () => Navigator.pop(context),
                             visualDensity: VisualDensity.compact,
@@ -2009,7 +2253,7 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
                           Container(
@@ -2019,7 +2263,10 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: Colors.white.withValues(alpha: 0.18),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 2),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                                width: 2,
+                              ),
                             ),
                             child: Text(
                               letter,
@@ -2056,7 +2303,10 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                                 ),
                                 const SizedBox(height: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: doctor.active
                                         ? OpColors.green.withValues(alpha: 0.2)
@@ -2073,7 +2323,9 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                                     style: portalText(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w800,
-                                      color: doctor.active ? const Color(0xFFBBF7D0) : const Color(0xFFFED7AA),
+                                      color: doctor.active
+                                          ? const Color(0xFFBBF7D0)
+                                          : const Color(0xFFFED7AA),
                                     ),
                                   ),
                                 ),
@@ -2086,7 +2338,7 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2346,63 +2598,7 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
               ],
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: Color(0xFFE8ECF2))),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: onToggleStatus,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: doctor.active ? OpColors.orange : OpColors.green,
-                        side: BorderSide(
-                          color: doctor.active ? OpColors.orange : OpColors.green,
-                        ),
-                        minimumSize: const Size.fromHeight(42),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        doctor.active ? 'Set Inactive' : 'Set Active',
-                        style: portalText(fontSize: 12.5, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: onEdit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: OpColors.primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        minimumSize: const Size.fromHeight(42),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        'Edit Doctor',
-                        style: portalText(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

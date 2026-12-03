@@ -29,6 +29,10 @@ class OpWalkinPatientUi {
     required this.referredDoctor,
     required this.bookedBy,
     required this.bookedByCode,
+    this.bookingId = '',
+    this.invoiceUrl = '',
+    this.prescriptionUrl = '',
+    this.bookingData = const <String, dynamic>{},
   });
 
   final int index;
@@ -56,6 +60,96 @@ class OpWalkinPatientUi {
   final String referredDoctor;
   final String bookedBy;
   final String bookedByCode;
+  final String bookingId;
+  final String invoiceUrl;
+  final String prescriptionUrl;
+  final Map<String, dynamic> bookingData;
+
+  bool get hasInvoice => invoiceUrl.trim().isNotEmpty;
+  bool get hasPrescription => prescriptionUrl.trim().isNotEmpty;
+
+  OpWalkinPatientUi copyWith({String? invoiceUrl, String? prescriptionUrl}) {
+    return OpWalkinPatientUi(
+      index: index,
+      pid: pid,
+      createdDate: createdDate,
+      createdTime: createdTime,
+      name: name,
+      age: age,
+      gender: gender,
+      phone: phone,
+      doctor: doctor,
+      visitDate: visitDate,
+      rType: rType,
+      status: status,
+      clinic: clinic,
+      lab: lab,
+      pharmacy: pharmacy,
+      total: total,
+      discount: discount,
+      due: due,
+      paid: paid,
+      payType: payType,
+      payStatus: payStatus,
+      referredCustomer: referredCustomer,
+      referredDoctor: referredDoctor,
+      bookedBy: bookedBy,
+      bookedByCode: bookedByCode,
+      bookingId: bookingId,
+      invoiceUrl: invoiceUrl ?? this.invoiceUrl,
+      prescriptionUrl: prescriptionUrl ?? this.prescriptionUrl,
+      bookingData: bookingData,
+    );
+  }
+
+  OpWalkinPatientUi copyWithBooking({
+    required Map<String, dynamic> bookingData,
+    String? invoiceUrl,
+    String? prescriptionUrl,
+  }) {
+    return OpWalkinPatientUi(
+      index: index,
+      pid: pid,
+      createdDate: createdDate,
+      createdTime: createdTime,
+      name: name,
+      age: age,
+      gender: gender,
+      phone: phone,
+      doctor: doctor,
+      visitDate: visitDate,
+      rType: rType,
+      status: status,
+      clinic: clinic,
+      lab: lab,
+      pharmacy: pharmacy,
+      total: total,
+      discount: discount,
+      due: due,
+      paid: paid,
+      payType: payType,
+      payStatus: payStatus,
+      referredCustomer: referredCustomer,
+      referredDoctor: referredDoctor,
+      bookedBy: bookedBy,
+      bookedByCode: bookedByCode,
+      bookingId: bookingId,
+      invoiceUrl: invoiceUrl ?? this.invoiceUrl,
+      prescriptionUrl: prescriptionUrl ?? this.prescriptionUrl,
+      bookingData: bookingData,
+    );
+  }
+
+  static String prescriptionUrlFromJson(Map<String, dynamic> json) {
+    final raw = json['prescriptionUrl'] ??
+        json['prescriptionFileUrl'] ??
+        (json['prescription'] is Map
+            ? (json['prescription'] as Map)['url']
+            : null) ??
+        json['prescriptionImage'] ??
+        '';
+    return raw.toString().trim();
+  }
 
   String get initial {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -142,11 +236,15 @@ class OpWalkinPatientUi {
     final refCustomer = json['referredByCustomer']?.toString().trim() ?? '';
     final refDoctor = json['referredByDoctor']?.toString().trim() ?? '';
 
+    final bookingId = json['_id']?.toString() ?? json['id']?.toString() ?? '';
+    final invoiceUrl = (json['invoiceUrl']?.toString() ?? '').trim();
+    final prescriptionUrl = prescriptionUrlFromJson(json);
+
     return OpWalkinPatientUi(
       index: index,
       pid: json['customPID']?.toString().trim().isNotEmpty == true
           ? json['customPID'].toString().trim()
-          : (json['_id']?.toString() ?? 'PID'),
+          : (bookingId.isNotEmpty ? bookingId : 'PID'),
       createdDate: createdDate,
       createdTime: createdTime,
       name: displayName,
@@ -174,6 +272,10 @@ class OpWalkinPatientUi {
       referredDoctor: refDoctor.isNotEmpty ? refDoctor : 'No Doctor',
       bookedBy: bookedByName,
       bookedByCode: bookedByEmpId,
+      bookingId: bookingId,
+      invoiceUrl: invoiceUrl,
+      prescriptionUrl: prescriptionUrl,
+      bookingData: Map<String, dynamic>.from(json),
     );
   }
 }
@@ -201,6 +303,8 @@ class OpWalkinUi {
           'This Month',
           'Last Month',
           'This Year',
+          'Date',
+          'Month',
         ],
         selectedPeriod: 'Today',
         metrics: [

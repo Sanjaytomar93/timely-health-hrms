@@ -163,18 +163,17 @@ class _NotificationsViewState extends State<_NotificationsView> {
                         counts: state.counts,
                         onChanged: context.read<NotificationsCubit>().setFilter,
                       ),
-                      const SizedBox(height: 8),
-                      if (state.items.isNotEmpty)
-                        _SelectionBar(
-                          selecting: _selecting,
+                      if (_selecting)
+                        _SelectionActions(
                           count: _selected.length,
-                          allSelected: state.items.every(
-                            (e) => _selected.contains(e.id),
-                          ),
+                          allSelected:
+                              state.items.isNotEmpty &&
+                              state.items.every(
+                                (e) => _selected.contains(e.id),
+                              ),
                           onToggleAll: () => _toggleAll(state.items),
-                          onDelete: _selected.isEmpty
-                              ? null
-                              : () => _delete(_selected.toList()),
+                          onClear: () => setState(_selected.clear),
+                          onDelete: () => _delete(_selected.toList()),
                         ),
                       Expanded(
                         child: RefreshIndicator(
@@ -284,83 +283,68 @@ class _NotificationsViewState extends State<_NotificationsView> {
   }
 }
 
-class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({
-    required this.selecting,
+class _SelectionActions extends StatelessWidget {
+  const _SelectionActions({
     required this.count,
     required this.allSelected,
     required this.onToggleAll,
+    required this.onClear,
     required this.onDelete,
   });
 
-  final bool selecting;
   final int count;
   final bool allSelected;
   final VoidCallback onToggleAll;
-  final VoidCallback? onDelete;
+  final VoidCallback onClear;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Material(
-        color: selecting ? PortalColors.purpleTint : PortalColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: onToggleAll,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selecting ? PortalColors.purple : PortalColors.border,
+      padding: const EdgeInsets.fromLTRB(8, 0, 4, 4),
+      child: Row(
+        children: [
+          TextButton(
+            onPressed: onToggleAll,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              allSelected ? 'Deselect all' : 'Select all',
+              style: portalText(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: PortalColors.purple,
               ),
             ),
-            child: Row(
-              children: [
-                Icon(
-                  allSelected
-                      ? Icons.check_box_rounded
-                      : Icons.check_box_outline_blank_rounded,
-                  color: PortalColors.purple,
-                  size: 22,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    selecting ? '$count selected' : 'Select all',
-                    style: portalText(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: PortalColors.heading,
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: onDelete,
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: onDelete == null
-                        ? PortalColors.muted
-                        : PortalColors.red,
-                  ),
-                  label: Text(
-                    'Delete',
-                    style: portalText(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: onDelete == null
-                          ? PortalColors.muted
-                          : PortalColors.red,
-                    ),
-                  ),
-                ),
-              ],
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$count selected',
+            style: portalText(fontSize: 12, color: PortalColors.muted),
+          ),
+          const Spacer(),
+          IconButton(
+            onPressed: onDelete,
+            tooltip: 'Delete',
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              color: PortalColors.red,
+              size: 20,
             ),
           ),
-        ),
+          IconButton(
+            onPressed: onClear,
+            tooltip: 'Cancel',
+            icon: const Icon(
+              Icons.close_rounded,
+              color: PortalColors.muted,
+              size: 20,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -410,16 +394,16 @@ class _NotificationsAppBar extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          const _MarkAllReadButton(),
+          const SizedBox(width: 4),
+          const _NotificationsMoreMenu(),
         ],
       ),
     );
   }
 }
 
-class _MarkAllReadButton extends StatelessWidget {
-  const _MarkAllReadButton();
+class _NotificationsMoreMenu extends StatelessWidget {
+  const _NotificationsMoreMenu();
 
   @override
   Widget build(BuildContext context) {
@@ -430,34 +414,62 @@ class _MarkAllReadButton extends StatelessWidget {
       builder: (context, state) {
         final hasUnread = state.counts.unread > 0;
         final enabled = hasUnread && !state.markingAll;
-        return Material(
-          color: enabled ? PortalColors.purpleTint : PortalColors.background,
-          borderRadius: BorderRadius.circular(999),
-          child: InkWell(
-            onTap: enabled ? () => _markAll(context) : null,
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: state.markingAll
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: PortalColors.purple,
-                      ),
-                    )
-                  : Text(
-                      'Mark all read',
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: enabled
-                            ? PortalColors.purple
-                            : PortalColors.muted,
-                        height: 1.2,
-                      ),
+        if (state.markingAll) {
+          return const Padding(
+            padding: EdgeInsets.all(8),
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: PortalColors.purple,
+              ),
+            ),
+          );
+        }
+        return PopupMenuButton<String>(
+          tooltip: 'More',
+          padding: EdgeInsets.zero,
+          offset: const Offset(0, 40),
+          color: PortalColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          onSelected: (value) {
+            if (value == 'mark_all_read') _markAll(context);
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem<String>(
+              value: 'mark_all_read',
+              enabled: enabled,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.done_all_rounded,
+                    size: 18,
+                    color: enabled ? PortalColors.purple : PortalColors.muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Mark all read',
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: enabled
+                          ? PortalColors.heading
+                          : PortalColors.muted,
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: const Padding(
+            padding: EdgeInsets.all(6),
+            child: Icon(
+              Icons.more_vert_rounded,
+              size: 24,
+              color: PortalColors.heading,
             ),
           ),
         );
@@ -711,90 +723,102 @@ class _FilterRow extends StatelessWidget {
     (NotificationFilter.leaves, 'Leaves'),
     (NotificationFilter.shifts, 'Shifts'),
     (NotificationFilter.attendance, 'Attendance'),
-    (NotificationFilter.announcements, 'Announcements'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _tabs.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final (f, label) = _tabs[index];
-          final selected = f == filter;
-          final count = counts.forFilter(f);
-          final showCount = f != NotificationFilter.unread || count > 0
-              ? (f == NotificationFilter.all ||
-                    f == NotificationFilter.leaves ||
-                    f == NotificationFilter.attendance ||
-                    f == NotificationFilter.announcements ||
-                    f == NotificationFilter.shifts ||
-                    f == NotificationFilter.unread)
-              : false;
-
-          return Material(
-            color: selected ? PortalColors.purple : PortalColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            child: InkWell(
-              onTap: () => onChanged(f),
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: selected ? PortalColors.purple : PortalColors.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      style: portalText(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: selected
-                            ? Colors.white
-                            : PortalColors.secondaryText,
-                      ),
-                    ),
-                    if (showCount &&
-                        (f == NotificationFilter.all || count > 0)) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        constraints: const BoxConstraints(minWidth: 20),
-                        height: 20,
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? Colors.white
-                              : PortalColors.background,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$count',
-                          style: portalText(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: selected
-                                ? PortalColors.purple
-                                : PortalColors.muted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Row(
+        children: [
+          for (var i = 0; i < _tabs.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: _FilterChip(
+                label: _tabs[i].$2,
+                count: counts.forFilter(_tabs[i].$1),
+                selected: _tabs[i].$1 == filter,
+                onTap: () => onChanged(_tabs[i].$1),
               ),
             ),
-          );
-        },
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? PortalColors.purple : PortalColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? PortalColors.purple : PortalColors.border,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? Colors.white
+                        : PortalColors.secondaryText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 3),
+              Container(
+                constraints: const BoxConstraints(minWidth: 16),
+                height: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? Colors.white : PortalColors.background,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: portalText(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? PortalColors.purple : PortalColors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

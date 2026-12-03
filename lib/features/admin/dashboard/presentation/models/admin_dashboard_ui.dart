@@ -35,12 +35,14 @@ class AdminAttendanceSlice {
 
 class AdminExceptionItem {
   const AdminExceptionItem({
+    required this.id,
     required this.label,
     required this.count,
     required this.icon,
     required this.color,
   });
 
+  final String id;
   final String label;
   final int count;
   final IconData icon;
@@ -428,24 +430,28 @@ class AdminDashboardUi {
       attendanceRate: rate,
       exceptions: [
         AdminExceptionItem(
+          id: 'not_checked_in',
           label: 'Not checked in',
           count: absent,
           icon: Icons.person_outline_rounded,
           color: const Color(0xFFEF4444),
         ),
         AdminExceptionItem(
+          id: 'late_arrivals',
           label: 'Late arrivals',
           count: late,
           icon: Icons.access_time_rounded,
           color: const Color(0xFFF59E0B),
         ),
         AdminExceptionItem(
+          id: 'forgot_checkout',
           label: 'Forgot check-out',
           count: forgotCheckout,
           icon: Icons.logout_rounded,
           color: const Color(0xFF3B82F6),
         ),
         AdminExceptionItem(
+          id: 'on_leave',
           label: 'On leave today',
           count: onLeave,
           icon: Icons.beach_access_rounded,

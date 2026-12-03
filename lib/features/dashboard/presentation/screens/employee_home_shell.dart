@@ -38,7 +38,7 @@ class EmployeeHomeShell extends StatefulWidget {
 
     if (isAdmin && (tab == 1 || tab == 2)) {
       final target =
-          tab == 1 ? AppRoutes.attendanceSummary : AppRoutes.leaveList;
+          tab == 1 ? AppRoutes.attendanceRecords : AppRoutes.leaveList;
       final current = ModalRoute.of(context)?.settings.name;
       if (current == target) return;
       nav.popUntil(ModalRoute.withName(AppRoutes.home));
@@ -189,7 +189,7 @@ class _EmployeeHomeShellState extends State<EmployeeHomeShell> {
         kForceAdminHome || (AuthSession.currentEmployee?.isAdmin ?? false);
     if (isAdmin && (value == 1 || value == 2)) {
       final target =
-          value == 1 ? AppRoutes.attendanceSummary : AppRoutes.leaveList;
+          value == 1 ? AppRoutes.attendanceRecords : AppRoutes.leaveList;
       Navigator.of(context).pushNamed(target);
       return;
     }

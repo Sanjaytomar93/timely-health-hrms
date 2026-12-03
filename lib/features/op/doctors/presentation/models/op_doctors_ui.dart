@@ -18,6 +18,7 @@ class OpDoctorUi {
     required this.joinedAt,
     required this.avatarColor,
     this.address = '',
+    this.password = '',
   });
 
   final String id;
@@ -35,8 +36,14 @@ class OpDoctorUi {
   final String joinedAt;
   final Color avatarColor;
   final String address;
+  final String password;
 
-  String get scheduleTime => '$startTime - $endTime';
+  String get scheduleTime {
+    if (startTime.isEmpty && endTime.isEmpty) return 'Not set';
+    if (endTime.isEmpty) return startTime;
+    if (startTime.isEmpty) return endTime;
+    return '$startTime - $endTime';
+  }
 
   String get initials {
     final cleaned = name
@@ -53,6 +60,37 @@ class OpDoctorUi {
   String get experienceLabel => '$experienceYrs yrs';
   String get statusLabel => active ? 'ACTIVE' : 'INACTIVE';
 
+  factory OpDoctorUi.fromJson(Map<String, dynamic> json) {
+    final id = _str(json, '_id');
+    final availableTime = _str(json, 'availableTime');
+    final timeParts = availableTime.split(RegExp(r'\s*-\s*'));
+    final days = (json['availableDays'] is List)
+        ? (json['availableDays'] as List)
+            .map((d) => _dayShort(d?.toString() ?? ''))
+            .where((d) => d.isNotEmpty)
+            .toList()
+        : const <String>[];
+
+    return OpDoctorUi(
+      id: id,
+      name: _str(json, 'name', fallback: 'Unknown Doctor'),
+      phone: _str(json, 'phone'),
+      email: _str(json, 'email'),
+      specialization: _str(json, 'specialization', fallback: 'General'),
+      qualification: _str(json, 'qualification'),
+      experienceYrs: _num(json['experience']),
+      fee: _num(json['consultationFee']),
+      scheduleDays: days,
+      startTime: timeParts.isNotEmpty ? timeParts.first.trim() : '',
+      endTime: timeParts.length > 1 ? timeParts.last.trim() : '',
+      active: _str(json, 'status').toLowerCase() == 'active',
+      joinedAt: _formatJoined(_str(json, 'createdAt')),
+      avatarColor: _avatarColor(id),
+      address: _str(json, 'address'),
+      password: _str(json, 'password'),
+    );
+  }
+
   OpDoctorUi copyWith({
     String? name,
     String? phone,
@@ -67,6 +105,7 @@ class OpDoctorUi {
     bool? active,
     String? joinedAt,
     String? address,
+    String? password,
   }) {
     return OpDoctorUi(
       id: id,
@@ -84,6 +123,7 @@ class OpDoctorUi {
       joinedAt: joinedAt ?? this.joinedAt,
       avatarColor: avatarColor,
       address: address ?? this.address,
+      password: password ?? this.password,
     );
   }
 
@@ -161,132 +201,90 @@ class OpDoctorsUi {
     '10:00 PM',
   ];
 
-  static OpDoctorsUi get demo {
-    const daysMonSat = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const daysMonFri = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    return const OpDoctorsUi(
-      specializations: [
-        'Cardiologist',
-        'Dermatologist',
-        'Endocrinologist',
-        'Gastroenterologist',
-        'General Medicine',
-        'General Physician',
-        'Gynecologist',
-        'Neurologist',
-        'Ophthalmologist',
-        'Orthopedic',
-        'Pediatrician',
-        'Psychiatrist',
-        'Pulmonologist',
-        'Radiologist',
-        'Surgeon',
-        'Urologist',
-      ],
-      doctors: [
-        OpDoctorUi(
-          id: 'd1',
-          name: 'DR VAMSHI KRISHNA',
-          phone: '9876543210',
-          email: 'vamshi.krishna@timely.health',
-          specialization: 'General Physician',
-          qualification: 'MBBS',
-          experienceYrs: 2,
-          fee: 300,
-          scheduleDays: daysMonSat,
-          startTime: '09:00 AM',
-          endTime: '06:30 PM',
-          active: true,
-          joinedAt: '02 Oct 2026 01:04 pm',
-          avatarColor: Color(0xFF3B82F6),
-          address: 'OPD Room 12, Main Clinic',
-        ),
-        OpDoctorUi(
-          id: 'd2',
-          name: 'DR PRIYA',
-          phone: '9876501234',
-          email: 'priya@timely.health',
-          specialization: 'Gynecologist',
-          qualification: 'BHMS',
-          experienceYrs: 15,
-          fee: 500,
-          scheduleDays: daysMonSat,
-          startTime: '09:00 AM',
-          endTime: '08:30 PM',
-          active: true,
-          joinedAt: '02 Oct 2026 01:04 pm',
-          avatarColor: Color(0xFFEC4899),
-          address: 'Women Wellness Wing',
-        ),
-        OpDoctorUi(
-          id: 'd3',
-          name: 'DR ANUSHA',
-          phone: '9876512345',
-          email: 'anusha@timely.health',
-          specialization: 'Gynecologist',
-          qualification: 'BHMS',
-          experienceYrs: 5,
-          fee: 500,
-          scheduleDays: daysMonSat,
-          startTime: '09:00 AM',
-          endTime: '08:30 PM',
-          active: true,
-          joinedAt: '02 Oct 2026 01:04 pm',
-          avatarColor: Color(0xFF8B5CF6),
-          address: 'OPD Room 8',
-        ),
-        OpDoctorUi(
-          id: 'd4',
-          name: 'DR RAJESH',
-          phone: '9876523456',
-          email: 'rajesh@timely.health',
-          specialization: 'Orthopedic',
-          qualification: 'MBBS',
-          experienceYrs: 8,
-          fee: 400,
-          scheduleDays: daysMonFri,
-          startTime: '10:00 AM',
-          endTime: '06:00 PM',
-          active: true,
-          joinedAt: '15 Sep 2026 11:20 am',
-          avatarColor: Color(0xFF10B981),
-          address: 'Ortho Block A',
-        ),
-        OpDoctorUi(
-          id: 'd5',
-          name: 'DR MEHTA',
-          phone: '9876534567',
-          email: 'mehta@timely.health',
-          specialization: 'General Physician',
-          qualification: 'MBBS',
-          experienceYrs: 12,
-          fee: 350,
-          scheduleDays: daysMonSat,
-          startTime: '09:00 AM',
-          endTime: '05:00 PM',
-          active: true,
-          joinedAt: '01 Aug 2026 09:15 am',
-          avatarColor: Color(0xFFF59E0B),
-          address: 'General OPD 3',
-        ),
-        OpDoctorUi(
-          id: 'd6',
-          name: 'DR KHAN',
-          phone: '9876545678',
-          email: 'khan@timely.health',
-          specialization: 'Orthopedic',
-          qualification: 'MS Ortho',
-          experienceYrs: 10,
-          fee: 450,
-          scheduleDays: daysMonFri,
-          startTime: '11:00 AM',
-          endTime: '07:00 PM',
-          active: true,
-          joinedAt: '20 Jul 2026 03:40 pm',
-          avatarColor: Color(0xFF06B6D4),
-          address: 'Ortho Block B',
-        ),
-      ],
-    );
+  static const List<String> defaultSpecializations = [
+    'Cardiologist',
+    'Dermatologist',
+    'Endocrinologist',
+    'Gastroenterologist',
+    'General Medicine',
+    'General Physician',
+    'Gynecologist',
+    'Neurologist',
+    'Ophthalmologist',
+    'Orthopedic',
+    'Pediatrician',
+    'Psychiatrist',
+    'Pulmonologist',
+    'Radiologist',
+    'Surgeon',
+    'Urologist',
+  ];
+
+  static OpDoctorsUi get demo => const OpDoctorsUi(
+        specializations: defaultSpecializations,
+        doctors: [],
+      );
+}
+
+String _str(Map<String, dynamic> json, String key, {String fallback = ''}) {
+  final value = json[key]?.toString().trim();
+  return value == null || value.isEmpty ? fallback : value;
+}
+
+int _num(dynamic value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+String _dayShort(String value) {
+  switch (value.trim().toLowerCase()) {
+    case 'monday':
+    case 'mon':
+      return 'Mon';
+    case 'tuesday':
+    case 'tue':
+      return 'Tue';
+    case 'wednesday':
+    case 'wed':
+      return 'Wed';
+    case 'thursday':
+    case 'thu':
+      return 'Thu';
+    case 'friday':
+    case 'fri':
+      return 'Fri';
+    case 'saturday':
+    case 'sat':
+      return 'Sat';
+    case 'sunday':
+    case 'sun':
+      return 'Sun';
+    default:
+      return '';
   }
+}
+
+String _formatJoined(String raw) {
+  final parsed = DateTime.tryParse(raw)?.toLocal();
+  if (parsed == null) return raw;
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final hour = parsed.hour % 12 == 0 ? 12 : parsed.hour % 12;
+  final minute = parsed.minute.toString().padLeft(2, '0');
+  final amPm = parsed.hour >= 12 ? 'pm' : 'am';
+  return '${parsed.day.toString().padLeft(2, '0')} '
+      '${months[parsed.month - 1]} ${parsed.year} $hour:$minute $amPm';
+}
+
+Color _avatarColor(String id) {
+  const colors = [
+    Color(0xFF3B82F6),
+    Color(0xFFEC4899),
+    Color(0xFF8B5CF6),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFF06B6D4),
+    Color(0xFFEF4444),
+    Color(0xFF6366F1),
+  ];
+  return colors[id.hashCode.abs() % colors.length];
 }

@@ -12,8 +12,15 @@ class LateTodayRemoteDataSource {
   Future<Map<String, dynamic>> getLateToday({
     String? date,
     String? month,
+    String? fromDate,
+    String? toDate,
   }) async {
-    final url = LateTodayEndpoints.lateToday(date: date, month: month);
+    final url = LateTodayEndpoints.lateToday(
+      date: date,
+      month: month,
+      fromDate: fromDate,
+      toDate: toDate,
+    );
 
     late final http.Response response;
     try {

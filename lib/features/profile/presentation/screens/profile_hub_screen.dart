@@ -95,14 +95,14 @@ class _ProfileHubViewState extends State<_ProfileHubView> {
 
   static const _adminItems = [
     _HubItem(
-      title: 'Payroll',
+      title: 'Payroll Dashboard',
       subtitle: 'Payroll dashboard & overview',
       icon: 'assets/icons/menu/ic_payslips.svg',
       tint: PortalColors.greenTint,
       id: 'payroll',
     ),
     _HubItem(
-      title: 'Employee Payroll',
+      title: 'Payroll',
       subtitle: 'Staff payroll records',
       icon: 'assets/icons/menu/ic_payslips.svg',
       tint: Color(0xFFE8F1FF),
@@ -114,6 +114,13 @@ class _ProfileHubViewState extends State<_ProfileHubView> {
       icon: 'assets/icons/menu/ic_expense.svg',
       tint: PortalColors.orangeTint,
       id: 'admin_expense',
+    ),
+    _HubItem(
+      title: 'Other Expenses',
+      subtitle: 'Track & manage expenses',
+      icon: 'assets/icons/menu/ic_expense.svg',
+      tint: PortalColors.purpleTint,
+      id: 'admin_other_expense',
     ),
     _HubItem(
       title: 'Shift Management',
@@ -174,6 +181,9 @@ class _ProfileHubViewState extends State<_ProfileHubView> {
         return;
       case 'admin_expense':
         await AppRoutes.push(context, AppRoutes.adminExpense);
+        return;
+      case 'admin_other_expense':
+        await AppRoutes.push(context, AppRoutes.adminOtherExpense);
         return;
       case 'admin_shift':
         await AppRoutes.push(context, AppRoutes.adminShift);

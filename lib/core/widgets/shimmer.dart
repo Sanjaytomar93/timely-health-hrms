@@ -1142,6 +1142,129 @@ class IssuesShimmer extends StatelessWidget {
   }
 }
 
+class OtherExpenseShimmer extends StatelessWidget {
+  const OtherExpenseShimmer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const SingleChildScrollView(
+      physics: NeverScrollableScrollPhysics(),
+      child: Shimmer(
+        baseColor: Color(0xFFE4E1EF),
+        highlightColor: Color(0xFFF8F7FC),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Summary card
+              ShimmerBox(width: double.infinity, height: 168, radius: 20),
+              SizedBox(height: 14),
+              // Add + Export
+              Row(
+                children: [
+                  Expanded(child: ShimmerBox(height: 50, radius: 14)),
+                  SizedBox(width: 10),
+                  ShimmerBox(width: 50, height: 50, radius: 14),
+                ],
+              ),
+              SizedBox(height: 12),
+              // Search
+              ShimmerBox(width: double.infinity, height: 48, radius: 14),
+              SizedBox(height: 12),
+              // Filters one line
+              Row(
+                children: [
+                  Expanded(flex: 16, child: ShimmerBox(height: 36, radius: 11)),
+                  SizedBox(width: 5),
+                  Expanded(flex: 26, child: ShimmerBox(height: 36, radius: 11)),
+                  SizedBox(width: 5),
+                  Expanded(flex: 21, child: ShimmerBox(height: 36, radius: 11)),
+                  SizedBox(width: 5),
+                  Expanded(flex: 20, child: ShimmerBox(height: 36, radius: 11)),
+                  SizedBox(width: 5),
+                  Expanded(flex: 17, child: ShimmerBox(height: 36, radius: 11)),
+                ],
+              ),
+              SizedBox(height: 18),
+              // Recent claims header
+              Row(
+                children: [
+                  ShimmerBox(width: 15, height: 15, radius: 4),
+                  SizedBox(width: 6),
+                  ShimmerBox(width: 110, height: 12, radius: 5),
+                ],
+              ),
+              SizedBox(height: 10),
+              _OtherExpenseClaimBone(),
+              SizedBox(height: 10),
+              _OtherExpenseClaimBone(),
+              SizedBox(height: 10),
+              _OtherExpenseClaimBone(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OtherExpenseClaimBone extends StatelessWidget {
+  const _OtherExpenseClaimBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+      decoration: BoxDecoration(
+        color: PortalColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PortalColors.border),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ShimmerBox(width: 140, height: 13, radius: 5),
+                    SizedBox(height: 6),
+                    ShimmerBox(width: 100, height: 10, radius: 4),
+                  ],
+                ),
+              ),
+              ShimmerBox(width: 54, height: 14, radius: 5),
+            ],
+          ),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              ShimmerBox(width: 58, height: 22, radius: 8),
+              Spacer(),
+              ShimmerBox(width: 110, height: 11, radius: 4),
+            ],
+          ),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              ShimmerBox(width: 72, height: 24, radius: 20),
+              Spacer(),
+              ShimmerBox(width: 34, height: 34, radius: 10),
+              SizedBox(width: 7),
+              ShimmerBox(width: 34, height: 34, radius: 10),
+              SizedBox(width: 7),
+              ShimmerBox(width: 34, height: 34, radius: 10),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class AdminDashboardShimmer extends StatelessWidget {
   const AdminDashboardShimmer({super.key});
 

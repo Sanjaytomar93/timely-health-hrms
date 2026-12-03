@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingFileName: String? = null
     private var pendingBytes: ByteArray? = null
+    private var pendingMimeType: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,14 +39,15 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, downloadsChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "savePdfAndNotify" -> {
+                    "saveFileAndNotify", "savePdfAndNotify" -> {
                         val fileName = call.argument<String>("fileName").orEmpty()
                         val bytes = call.argument<ByteArray>("bytes")
+                        val mimeType = call.argument<String>("mimeType")
                         if (fileName.isEmpty() || bytes == null || bytes.isEmpty()) {
                             result.error("invalid_args", "fileName/bytes required", null)
                             return@setMethodCallHandler
                         }
-                        saveThenNotify(fileName, bytes, result)
+                        saveThenNotify(fileName, bytes, mimeType, result)
                     }
                     else -> result.notImplemented()
                 }
@@ -62,9 +64,11 @@ class MainActivity : FlutterActivity() {
 
         val fileName = pendingFileName
         val bytes = pendingBytes
+        val mimeType = pendingMimeType
         val result = pendingResult
         pendingFileName = null
         pendingBytes = null
+        pendingMimeType = null
         pendingResult = null
 
         if (fileName.isNullOrEmpty() || bytes == null) {
@@ -75,8 +79,8 @@ class MainActivity : FlutterActivity() {
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         try {
-            val path = savePdf(fileName, bytes)
-            if (granted) showDownloadNotification(fileName, path)
+            val path = saveFile(fileName, bytes)
+            if (granted) showDownloadNotification(fileName, path, mimeType)
             result?.success(
                 mapOf(
                     "path" to path,
@@ -91,6 +95,7 @@ class MainActivity : FlutterActivity() {
     private fun saveThenNotify(
         fileName: String,
         bytes: ByteArray,
+        mimeType: String?,
         result: MethodChannel.Result,
     ) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -101,6 +106,7 @@ class MainActivity : FlutterActivity() {
         ) {
             pendingFileName = fileName
             pendingBytes = bytes
+            pendingMimeType = mimeType
             pendingResult = result
             requestPermissions(
                 arrayOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -110,8 +116,8 @@ class MainActivity : FlutterActivity() {
         }
 
         try {
-            val path = savePdf(fileName, bytes)
-            showDownloadNotification(fileName, path)
+            val path = saveFile(fileName, bytes)
+            showDownloadNotification(fileName, path, mimeType)
             result.success(
                 mapOf(
                     "path" to path,
@@ -123,7 +129,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun savePdf(fileName: String, bytes: ByteArray): String {
+    private fun saveFile(fileName: String, bytes: ByteArray): String {
         val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
         if (!dir.exists()) dir.mkdirs()
         val file = File(dir, fileName)
@@ -144,7 +150,18 @@ class MainActivity : FlutterActivity() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun showDownloadNotification(fileName: String, filePath: String) {
+    private fun resolveMimeType(fileName: String, customMime: String?): String {
+        if (!customMime.isNullOrBlank()) return customMime
+        return when {
+            fileName.endsWith(".csv", ignoreCase = true) -> "text/csv"
+            fileName.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
+            fileName.endsWith(".xlsx", ignoreCase = true) -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            fileName.endsWith(".txt", ignoreCase = true) -> "text/plain"
+            else -> "*/*"
+        }
+    }
+
+    private fun showDownloadNotification(fileName: String, filePath: String, mimeType: String? = null) {
         ensureNotificationChannel()
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val file = File(filePath)
@@ -153,8 +170,9 @@ class MainActivity : FlutterActivity() {
             "${applicationContext.packageName}.fileprovider",
             file,
         )
+        val resolvedMime = resolveMimeType(fileName, mimeType)
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
+            setDataAndType(uri, resolvedMime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

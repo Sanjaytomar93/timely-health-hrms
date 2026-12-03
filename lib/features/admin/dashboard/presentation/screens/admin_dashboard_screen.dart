@@ -196,7 +196,22 @@ class _AdminDashboardView extends StatelessWidget {
                               child: AdminExceptionsCard(
                                 items: ui.exceptions,
                                 onViewAll: () =>
-                                    _go(context, AppRoutes.attendanceSummary),
+                                    _go(context, AppRoutes.attendanceRecords),
+                                onItemTap: (item) {
+                                  switch (item.id) {
+                                    case 'not_checked_in':
+                                      _go(context, AppRoutes.absentToday);
+                                    case 'late_arrivals':
+                                      _go(context, AppRoutes.lateToday);
+                                    case 'on_leave':
+                                      _go(context, AppRoutes.leaveList);
+                                    case 'forgot_checkout':
+                                      _go(
+                                        context,
+                                        AppRoutes.attendanceRecords,
+                                      );
+                                  }
+                                },
                               ),
                             ),
                             SoftSliver(

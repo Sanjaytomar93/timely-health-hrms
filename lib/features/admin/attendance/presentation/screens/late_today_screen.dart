@@ -28,8 +28,8 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   late final LateTodayCubit _cubit;
 
-  String _dateLabel = 'Date';
-  String _monthOnly = 'Nov';
+  String _dateLabel = 'Today';
+  String _monthOnly = 'Month';
   DateTime? _rangeStart;
   DateTime? _rangeEnd;
   String _dept = 'All Departments';
@@ -90,10 +90,12 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
     super.initState();
     final now = DateTime.now();
     _selectedYear = now.year;
-    final m = now.month;
-    _monthOnly = PortalFilterPickers.monthAbbr(m);
-    final monthParam = '$_selectedYear-${m.toString().padLeft(2, '0')}';
-    _cubit = LateTodayCubit()..load(month: monthParam);
+    _dateLabel = 'Today';
+    _monthOnly = 'Month';
+    _rangeStart = now;
+    _rangeEnd = now;
+    final todayParam = PortalFilterPickers.ymd(now);
+    _cubit = LateTodayCubit()..load(date: todayParam);
   }
 
   @override
@@ -103,28 +105,31 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
     super.dispose();
   }
 
-  bool get _dateActive => _dateLabel != 'Date' || _rangeStart != null;
-  bool get _monthActive => _monthOnly != 'All';
+  bool get _dateActive => _dateLabel != 'Date';
+  bool get _monthActive => _monthOnly != 'Month' && _monthOnly != 'All';
   bool get _deptActive => _dept != 'All Departments';
   bool get _designActive => _designation != 'All Designations';
 
   void _clearDate() {
+    final now = DateTime.now();
     setState(() {
-      _dateLabel = 'Date';
-      _rangeStart = null;
-      _rangeEnd = null;
+      _dateLabel = 'Today';
+      _rangeStart = now;
+      _rangeEnd = now;
+      _monthOnly = 'Month';
     });
-    _cubit.load(date: null, clearDate: true, isRefresh: true);
+    _cubit.load(date: PortalFilterPickers.ymd(now), isRefresh: true);
   }
 
   void _clearMonth() {
+    final now = DateTime.now();
     setState(() {
-      _monthOnly = 'All';
-      _dateLabel = 'Date';
-      _rangeStart = null;
-      _rangeEnd = null;
+      _monthOnly = 'Month';
+      _dateLabel = 'Today';
+      _rangeStart = now;
+      _rangeEnd = now;
     });
-    _cubit.load(date: null, month: '', clearDate: true, isRefresh: true);
+    _cubit.load(date: PortalFilterPickers.ymd(now), isRefresh: true);
   }
 
   void _clearDept() {
@@ -161,46 +166,53 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
       initialEnd: _rangeEnd,
     );
     if (picked == null || !mounted) return;
+    final start = picked.start;
+    final end = picked.end;
+    final from = PortalFilterPickers.ymd(start);
+    final to = PortalFilterPickers.ymd(end);
+    final now = DateTime.now();
+
+    final isSingleToday = DateUtils.isSameDay(start, now) && DateUtils.isSameDay(end, now);
+
     setState(() {
-      _rangeStart = picked.start;
-      _rangeEnd = picked.end;
-      _dateLabel =
-          '${PortalFilterPickers.chipDate(picked.start)}-${PortalFilterPickers.chipDate(picked.end)}';
-      _monthOnly = PortalFilterPickers.monthAbbr(picked.start.month);
-      _selectedYear = picked.start.year;
+      _rangeStart = start;
+      _rangeEnd = end;
+      _dateLabel = isSingleToday
+          ? 'Today'
+          : (DateUtils.isSameDay(start, end)
+              ? PortalFilterPickers.chipDate(start)
+              : '${PortalFilterPickers.chipDate(start)}-${PortalFilterPickers.chipDate(end)}');
+      _monthOnly = 'Month';
+      _selectedYear = start.year;
     });
 
-    final formattedStart =
-        '${picked.start.year}-${picked.start.month.toString().padLeft(2, '0')}-${picked.start.day.toString().padLeft(2, '0')}';
-    final monthParam =
-        '${picked.start.year}-${picked.start.month.toString().padLeft(2, '0')}';
-    _cubit.load(date: formattedStart, month: monthParam, isRefresh: true);
+    if (DateUtils.isSameDay(start, end)) {
+      _cubit.load(date: from, isRefresh: true);
+    } else {
+      _cubit.load(fromDate: from, toDate: to, isRefresh: true);
+    }
   }
 
   Future<void> _pickMonthOnly() async {
-    final selected = allMonths.firstWhere(
+    final now = DateTime.now();
+    final availableMonths = allMonths.sublist(0, now.month);
+    final selected = availableMonths.firstWhere(
       (m) => m.toLowerCase().startsWith(_monthOnly.toLowerCase()),
-      orElse: () => allMonths[(DateTime.now().month - 1).clamp(0, 11)],
+      orElse: () => availableMonths.last,
     );
     final picked = await PortalFilterPickers.showGrid(
       context: context,
       title: 'Select Month',
       subtitle: 'Choose a month to filter late arrivals',
       icon: Icons.calendar_month_rounded,
-      allLabel: 'All Months',
-      items: allMonths,
+      allLabel: 'Today',
+      items: availableMonths,
       selected: selected,
-      highlightItem: allMonths[(DateTime.now().month - 1).clamp(0, 11)],
+      highlightItem: availableMonths.last,
     );
     if (picked == null || !mounted) return;
-    if (picked == 'All Months') {
-      setState(() {
-        _monthOnly = 'All';
-        _dateLabel = 'Date';
-        _rangeStart = null;
-        _rangeEnd = null;
-      });
-      _cubit.load(date: null, month: '', clearDate: true, isRefresh: true);
+    if (picked == 'Today') {
+      _clearDate();
       return;
     }
     final idx = allMonths.indexOf(picked) + 1;
@@ -214,7 +226,7 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
       _rangeEnd = null;
     });
 
-    _cubit.load(month: monthParam, clearDate: true, isRefresh: true);
+    _cubit.load(month: monthParam, isRefresh: true);
   }
 
   Future<void> _pickDept(List<String> items) async {
@@ -319,7 +331,7 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                (state as LateTodayFailureState).message,
+                                state.message,
                                 textAlign: TextAlign.center,
                                 style: portalText(
                                   fontSize: 12.5,
@@ -339,7 +351,33 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                 ),
-                                onPressed: () => _cubit.load(),
+                                onPressed: () {
+                                  if (_rangeStart != null && _rangeEnd != null) {
+                                    if (DateUtils.isSameDay(_rangeStart!, _rangeEnd!)) {
+                                      _cubit.load(
+                                        date: PortalFilterPickers.ymd(_rangeStart!),
+                                        isRefresh: true,
+                                      );
+                                    } else {
+                                      _cubit.load(
+                                        fromDate: PortalFilterPickers.ymd(_rangeStart!),
+                                        toDate: PortalFilterPickers.ymd(_rangeEnd!),
+                                        isRefresh: true,
+                                      );
+                                    }
+                                  } else if (_monthActive) {
+                                    final idx = allMonths.indexWhere((m) =>
+                                        m.toLowerCase().startsWith(_monthOnly.toLowerCase())) + 1;
+                                    final monthParam =
+                                        '$_selectedYear-${idx.toString().padLeft(2, '0')}';
+                                    _cubit.load(month: monthParam, isRefresh: true);
+                                  } else {
+                                    _cubit.load(
+                                      date: PortalFilterPickers.ymd(DateTime.now()),
+                                      isRefresh: true,
+                                    );
+                                  }
+                                },
                                 child: Text(
                                   'Retry',
                                   style: portalText(
@@ -397,42 +435,45 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
                             children: [
                               const SizedBox(width: 4),
                               Container(
-                                width: 28,
-                                height: 28,
+                                width: 26,
+                                height: 26,
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFE11D48),
-                                      Color(0xFFF43F5E),
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  borderRadius: BorderRadius.circular(9),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFFE11D48)
-                                          .withValues(alpha: 0.32),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
+                                  color: PortalColors.brandTint,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                                 alignment: Alignment.center,
                                 child: const Icon(
-                                  Icons.access_time_filled_rounded,
-                                  color: Colors.white,
-                                  size: 15,
+                                  Icons.schedule_rounded,
+                                  color: PortalColors.brand,
+                                  size: 16,
                                 ),
                               ),
-                              const SizedBox(width: 9),
+                              const SizedBox(width: 8),
                               Text(
                                 'Late Employees',
                                 style: portalText(
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w800,
                                   color: const Color(0xFF0F172A),
-                                  letterSpacing: 0.1,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEEF2FF),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${records.length} of ${ui.totalLate} Records',
+                                  style: portalText(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF4F46E5),
+                                  ),
                                 ),
                               ),
                             ],
@@ -463,24 +504,19 @@ class _LateTodayScreenState extends State<LateTodayScreen> {
                                   const SizedBox(height: 12),
                                   TextButton(
                                     onPressed: () {
+                                      final now = DateTime.now();
                                       setState(() {
                                         _searchCtrl.clear();
                                         _dept = 'All Departments';
                                         _designation = 'All Designations';
-                                        _dateLabel = 'Date';
-                                        _rangeStart = null;
-                                        _rangeEnd = null;
-                                        final now = DateTime.now();
                                         _selectedYear = now.year;
-                                        _monthOnly =
-                                            PortalFilterPickers.monthAbbr(
-                                                now.month);
+                                        _dateLabel = 'Today';
+                                        _rangeStart = now;
+                                        _rangeEnd = now;
+                                        _monthOnly = 'Month';
                                       });
-                                      final monthParam =
-                                          '$_selectedYear-${DateTime.now().month.toString().padLeft(2, '0')}';
                                       _cubit.load(
-                                        month: monthParam,
-                                        clearDate: true,
+                                        date: PortalFilterPickers.ymd(now),
                                         isRefresh: true,
                                       );
                                     },
@@ -882,6 +918,25 @@ class _SnapshotSummarySection extends StatelessWidget {
                 letterSpacing: 0.6,
               ),
             ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Swipe to see more',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: PortalColors.muted,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: PortalColors.muted,
+                ),
+              ],
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -1140,35 +1195,35 @@ class _LateEmployeeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 42,
+                  height: 42,
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF26204A), Color(0xFF3F3572)],
+                      colors: PortalColors.brandGradient,
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    borderRadius: BorderRadius.circular(13),
+                    shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF26204A).withValues(alpha: 0.18),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                        color: PortalColors.brand.withValues(alpha: 0.15),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1.5),
                       ),
                     ],
                   ),
-                  clipBehavior: Clip.antiAlias,
                   alignment: Alignment.center,
                   child: photoUrl != null
                       ? Image.network(
                           photoUrl,
-                          width: 44,
-                          height: 44,
+                          width: 42,
+                          height: 42,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => Text(
                             item.avatarLetter,
                             style: portalText(
-                              fontSize: 16,
+                              fontSize: 15,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
@@ -1177,7 +1232,7 @@ class _LateEmployeeCard extends StatelessWidget {
                       : Text(
                           item.avatarLetter,
                           style: portalText(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),

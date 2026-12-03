@@ -7,11 +7,12 @@ import 'package:timelay_health/features/dashboard/presentation/widgets/employee_
 import 'package:timelay_health/features/dashboard/presentation/widgets/home_side_drawer.dart';
 import 'package:timelay_health/features/op/appointments/presentation/screens/op_appointment_slots_screen.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/screens/op_dashboard_screen.dart';
-import 'package:timelay_health/features/op/dashboard/presentation/screens/op_revenue_analytics_screen.dart';
+import 'package:timelay_health/features/op/cash_closing/presentation/screens/op_cash_closing_screen.dart';
+import 'package:timelay_health/features/op/revenue/presentation/screens/op_revenue_analytics_screen.dart';
 import 'package:timelay_health/features/op/doctors/presentation/screens/op_doctors_screen.dart';
 import 'package:timelay_health/features/op/online_booking/presentation/screens/op_online_booking_screen.dart';
-import 'package:timelay_health/features/op/referral/presentation/screens/op_referral_booking_screen.dart';
-import 'package:timelay_health/features/op/referral/presentation/screens/op_referral_management_screen.dart';
+import 'package:timelay_health/features/op/customer/presentation/screens/op_customer_booking_screen.dart';
+import 'package:timelay_health/features/op/customer/presentation/screens/op_customer_management_screen.dart';
 import 'package:timelay_health/features/op/services/presentation/screens/op_services_screen.dart';
 import 'package:timelay_health/features/op/walkin/presentation/screens/op_walkin_screen.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/screens/op_shell_navigator.dart';
@@ -32,16 +33,18 @@ class OpManagementShell extends StatefulWidget {
 class _OpManagementShellState extends State<OpManagementShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late int _stackIndex;
+  final Set<int> _visited = <int>{};
 
-  static const _pageCount = 9;
+  static const _pageCount = 10;
 
   late final void Function(int) _boundOpenTab = openTab;
 
   @override
   void initState() {
     super.initState();
-    OpShellNavigator.bind(_boundOpenTab);
     _stackIndex = widget.initialTab.clamp(0, _pageCount - 1);
+    _visited.add(_stackIndex);
+    OpShellNavigator.bind(_boundOpenTab, _stackIndex);
   }
 
   @override
@@ -52,8 +55,12 @@ class _OpManagementShellState extends State<OpManagementShell> {
 
   void openTab(int stackIndex) {
     final next = stackIndex.clamp(0, _pageCount - 1);
+    OpShellNavigator.currentTab = next;
     if (next == _stackIndex) return;
-    setState(() => _stackIndex = next);
+    setState(() {
+      _stackIndex = next;
+      _visited.add(next);
+    });
   }
 
   void _onMenuTap() {
@@ -103,16 +110,24 @@ class _OpManagementShellState extends State<OpManagementShell> {
           child: OpOnlineBookingScreen(onMenuTap: _onMenuTap),
         );
       case 5:
-        return const OpReferralManagementScreen();
+        return const OpCustomerManagementScreen();
       case 6:
-        return const OpReferralBookingScreen();
+        return OpCustomerBookingScreen(onMenuTap: _onMenuTap);
       case 7:
         return _wrapSafe(
-          statusBarColor: OpColors.primary,
+          statusBarColor: Colors.white,
           child: OpAppointmentSlotsScreen(onMenuTap: _onMenuTap),
         );
       case 8:
-        return OpRevenueAnalyticsScreen(onMenuTap: _onMenuTap);
+        return _wrapSafe(
+          statusBarColor: OpColors.primary,
+          child: OpRevenueAnalyticsScreen(onMenuTap: _onMenuTap),
+        );
+      case 9:
+        return _wrapSafe(
+          statusBarColor: Colors.white,
+          child: OpCashClosingScreen(onMenuTap: _onMenuTap),
+        );
       case 0:
       default:
         return _wrapSafe(
@@ -132,17 +147,27 @@ class _OpManagementShellState extends State<OpManagementShell> {
         _stackIndex == 4 ||
         _stackIndex == 5 ||
         _stackIndex == 6 ||
-        _stackIndex == 8;
+        _stackIndex == 7 ||
+        _stackIndex == 9;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (isWhiteHeader ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
           .copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: OpColors.background,
+        backgroundColor: isWhiteHeader ? Colors.white : OpColors.primary,
         drawer: const HomeSideDrawer(),
         drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
-        body: _buildPage(_stackIndex),
+        body: IndexedStack(
+          index: _stackIndex,
+          children: List<Widget>.generate(_pageCount, (i) {
+            if (!_visited.contains(i)) return const SizedBox.shrink();
+            return KeyedSubtree(
+              key: ValueKey<int>(i),
+              child: _buildPage(i),
+            );
+          }),
+        ),
         bottomNavigationBar: EmployeeBottomNav(
           currentIndex: 0,
           onTap: _onBottomNavTap,

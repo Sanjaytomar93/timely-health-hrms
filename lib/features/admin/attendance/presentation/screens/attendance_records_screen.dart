@@ -1042,6 +1042,26 @@ class _OverviewMetricsSection extends StatelessWidget {
                     ),
                   ],
                 ),
+              )
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Swipe to see more',
+                    style: portalText(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: PortalColors.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: PortalColors.muted,
+                  ),
+                ],
               ),
           ],
         ),

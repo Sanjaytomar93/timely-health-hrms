@@ -53,6 +53,7 @@ class PortalFilterPickers {
     required BuildContext context,
     DateTime? initialStart,
     DateTime? initialEnd,
+    bool lockToCurrentMonth = false,
   }) {
     return showModalBottomSheet<DateTimeRange>(
       context: context,
@@ -64,7 +65,208 @@ class PortalFilterPickers {
       builder: (_) => PortalDateRangePickerSheet(
         initialStart: initialStart,
         initialEnd: initialEnd,
+        lockToCurrentMonth: lockToCurrentMonth,
       ),
+    );
+  }
+
+  static Future<String?> showOptions({
+    required BuildContext context,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<String> items,
+    required String selected,
+    Color? Function(String item)? dotColorBuilder,
+  }) {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final maxH = MediaQuery.sizeOf(ctx).height * 0.68;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: PortalColors.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: PortalColors.brandGradient,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(icon, size: 19, color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: portalText(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: PortalColors.heading,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: portalText(
+                                fontSize: 12,
+                                color: PortalColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0xFFF1F5F9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: () => Navigator.of(ctx).pop(),
+                          customBorder: const CircleBorder(),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final item = items[idx];
+                      final isSelected = item == selected;
+                      final dotColor = dotColorBuilder?.call(item);
+
+                      return Material(
+                        color: isSelected
+                            ? PortalColors.brandTint
+                            : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          onTap: () => Navigator.of(ctx).pop(item),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isSelected
+                                    ? PortalColors.brand
+                                    : const Color(0xFFE2E8F0),
+                                width: isSelected ? 1.4 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                if (dotColor != null) ...[
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: dotColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    item,
+                                    style: portalText(
+                                      fontSize: 14,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w600,
+                                      color: isSelected
+                                          ? PortalColors.brand
+                                          : PortalColors.heading,
+                                    ),
+                                  ),
+                                ),
+                                if (isSelected)
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: PortalColors.brand,
+                                    size: 20,
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Color(0xFF94A3B8),
+                                    size: 18,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Returns selected month, or `DateTime(0)` when cleared, or null if dismissed.
+  static Future<DateTime?> showMonthYear({
+    required BuildContext context,
+    DateTime? initial,
+  }) {
+    return showModalBottomSheet<DateTime?>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _PortalMonthYearPickerSheet(initial: initial),
     );
   }
 
@@ -292,10 +494,12 @@ class PortalDateRangePickerSheet extends StatefulWidget {
     super.key,
     this.initialStart,
     this.initialEnd,
+    this.lockToCurrentMonth = false,
   });
 
   final DateTime? initialStart;
   final DateTime? initialEnd;
+  final bool lockToCurrentMonth;
 
   @override
   State<PortalDateRangePickerSheet> createState() =>
@@ -311,13 +515,31 @@ class _PortalDateRangePickerSheetState
 
   static const _weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+  bool _isSameMonth(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month;
+
+  DateTime? _clampToViewMonth(DateTime? d) {
+    if (d == null) return null;
+    if (!_isSameMonth(d, _viewMonth)) return null;
+    return DateTime(d.year, d.month, d.day);
+  }
+
   @override
   void initState() {
     super.initState();
-    _start = widget.initialStart;
-    _end = widget.initialEnd;
-    final base = _start ?? DateTime.now();
-    _viewMonth = DateTime(base.year, base.month);
+    final now = DateTime.now();
+    _viewMonth = widget.lockToCurrentMonth
+        ? DateTime(now.year, now.month)
+        : DateTime(
+            (widget.initialStart ?? now).year,
+            (widget.initialStart ?? now).month,
+          );
+    _start = widget.lockToCurrentMonth
+        ? _clampToViewMonth(widget.initialStart)
+        : widget.initialStart;
+    _end = widget.lockToCurrentMonth
+        ? _clampToViewMonth(widget.initialEnd)
+        : widget.initialEnd;
     _pickingEnd = _start != null && _end == null;
   }
 
@@ -490,14 +712,18 @@ class _PortalDateRangePickerSheetState
                   Row(
                     children: [
                       IconButton(
-                        onPressed: () => setState(() {
-                          _viewMonth = DateTime(
-                            _viewMonth.year,
-                            _viewMonth.month - 1,
-                          );
-                        }),
+                        onPressed: widget.lockToCurrentMonth
+                            ? null
+                            : () => setState(() {
+                                  _viewMonth = DateTime(
+                                    _viewMonth.year,
+                                    _viewMonth.month - 1,
+                                  );
+                                }),
                         icon: const Icon(Icons.chevron_left_rounded),
-                        color: PortalColors.heading,
+                        color: widget.lockToCurrentMonth
+                            ? PortalColors.muted.withValues(alpha: 0.35)
+                            : PortalColors.heading,
                         splashRadius: 18,
                       ),
                       Expanded(
@@ -512,14 +738,18 @@ class _PortalDateRangePickerSheetState
                         ),
                       ),
                       IconButton(
-                        onPressed: () => setState(() {
-                          _viewMonth = DateTime(
-                            _viewMonth.year,
-                            _viewMonth.month + 1,
-                          );
-                        }),
+                        onPressed: widget.lockToCurrentMonth
+                            ? null
+                            : () => setState(() {
+                                  _viewMonth = DateTime(
+                                    _viewMonth.year,
+                                    _viewMonth.month + 1,
+                                  );
+                                }),
                         icon: const Icon(Icons.chevron_right_rounded),
-                        color: PortalColors.heading,
+                        color: widget.lockToCurrentMonth
+                            ? PortalColors.muted.withValues(alpha: 0.35)
+                            : PortalColors.heading,
                         splashRadius: 18,
                       ),
                     ],
@@ -666,6 +896,191 @@ class _PortalDateRangePickerSheetState
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PortalMonthYearPickerSheet extends StatefulWidget {
+  const _PortalMonthYearPickerSheet({required this.initial});
+
+  final DateTime? initial;
+
+  @override
+  State<_PortalMonthYearPickerSheet> createState() =>
+      _PortalMonthYearPickerSheetState();
+}
+
+class _PortalMonthYearPickerSheetState
+    extends State<_PortalMonthYearPickerSheet> {
+  late int _year;
+  int? _month;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _year = widget.initial?.year ?? now.year;
+    _month = widget.initial?.month;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: PortalColors.border,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: PortalColors.brandTint,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.calendar_month_rounded,
+                    size: 19,
+                    color: PortalColors.brand,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Select Month & Year',
+                        style: portalText(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: PortalColors.heading,
+                        ),
+                      ),
+                      Text(
+                        'Filter expenses by month',
+                        style: portalText(
+                          fontSize: 11.5,
+                          color: PortalColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: PortalColors.muted,
+                  splashRadius: 18,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => _year--),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                Text(
+                  '$_year',
+                  style: portalText(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: PortalColors.heading,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => setState(() => _year++),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: PortalFilterPickers.monthNames.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 2.3,
+              ),
+              itemBuilder: (_, idx) {
+                final mNum = idx + 1;
+                final isSelected = _month == mNum &&
+                    (widget.initial == null || widget.initial!.year == _year);
+                return Material(
+                  color: isSelected ? PortalColors.brand : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(
+                      DateTime(_year, mNum, 1),
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSelected
+                              ? PortalColors.brand
+                              : PortalColors.border,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        PortalFilterPickers.monthNames[idx],
+                        style: portalText(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              isSelected ? Colors.white : PortalColors.heading,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(DateTime(0)),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: PortalColors.border),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                'All Months (Clear)',
+                style: portalText(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: PortalColors.muted,
+                ),
+              ),
             ),
           ],
         ),

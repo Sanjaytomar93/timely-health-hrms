@@ -979,14 +979,38 @@ class _LiveSnapshotSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'LIVE SNAPSHOT',
-          style: portalText(
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFF64748B),
-            letterSpacing: 0.6,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'LIVE SNAPSHOT',
+              style: portalText(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF64748B),
+                letterSpacing: 0.6,
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Swipe to see more',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: PortalColors.muted,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: PortalColors.muted,
+                ),
+              ],
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         LayoutBuilder(

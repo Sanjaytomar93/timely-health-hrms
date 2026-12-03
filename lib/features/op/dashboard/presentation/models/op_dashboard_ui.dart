@@ -260,14 +260,14 @@ class OpDashboardUi {
           tabIndex: 4,
         ),
         OpQuickActionUi(
-          label: 'Referral Management',
+          label: 'Customer Management',
           subtitle: 'Quick Action',
           icon: Icons.group_add_outlined,
           accent: Color(0xFF0D9488),
           tint: Color(0xFFF0FDFA),
         ),
         OpQuickActionUi(
-          label: 'Referral Booking',
+          label: 'Customer Booking',
           subtitle: 'Quick Action',
           icon: Icons.how_to_reg_outlined,
           accent: Color(0xFFEA580C),

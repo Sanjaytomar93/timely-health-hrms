@@ -270,122 +270,628 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
   }
 
   void _showEmployeeDetails(EmployeePayrollItem item) {
+    final monthStr = item.month.isNotEmpty ? item.month : _monthKey;
+    final dates = _extractWeekOffDates(item);
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: PortalColors.border,
-                      borderRadius: BorderRadius.circular(4),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: PortalColors.border,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF1E1B4B),
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        item.initials,
-                        style: portalText(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 12),
+
+                  // Header with Title & Cross Button
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
                         children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: PortalColors.brand.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.receipt_long_rounded,
+                              size: 16,
+                              color: PortalColors.brand,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           Text(
-                            item.name,
+                            'Employee Payroll Details',
                             style: portalText(
-                              fontSize: 15,
+                              fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: PortalColors.heading,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${item.code} • ${item.designation} (${item.department})',
-                            style: portalText(
-                              fontSize: 12,
-                              color: PortalColors.muted,
-                            ),
-                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                const SizedBox(height: 14),
-                _detailRow('Attendance Present', '${item.presentDays} Days'),
-                _detailRow('Half Days', '${item.halfDays} Days'),
-                _detailRow('Overtime', item.otHours),
-                _detailRow('Paid Days', '${item.paidDays} Days'),
-                if (item.compOffs.isNotEmpty)
-                  _detailRow('Comp-off Days', '${item.compOffs} Days'),
-                _detailRow('Week-Off Dates', item.woDates),
-                const Divider(height: 20, color: Color(0xFFE2E8F0)),
-                _detailRow('Actual Salary', item.actSal),
-                _detailRow('Calculated Salary', item.calcSal),
-                _detailRow('Hold Amount', item.holdText),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFA7F3D0)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'NET PAYOUT',
-                        style: portalText(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF065F46),
-                        ),
-                      ),
-                      Text(
-                        item.netPay,
-                        style: portalText(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF059669),
+                      GestureDetector(
+                        onTap: () => Navigator.of(ctx).pop(),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFF1F5F9),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Color(0xFF64748B),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+
+                  // Profile App Brand Color Band (Hero Banner)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: PortalColors.brandGradient,
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: PortalColors.brand.withValues(alpha: 0.22),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                              width: 1.5,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            item.initials,
+                            style: portalText(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.name,
+                                style: portalText(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${item.code} • ${item.designation}',
+                                style: portalText(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Row(
+                                children: [
+                                  Text(
+                                    item.department,
+                                    style: portalText(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white.withValues(alpha: 0.70),
+                                    ),
+                                  ),
+                                  Text(
+                                    ' • $monthStr',
+                                    style: portalText(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white.withValues(alpha: 0.70),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.30),
+                            ),
+                          ),
+                          child: Text(
+                            item.status,
+                            style: portalText(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Section 1: Attendance & Working Days Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.02),
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.event_available_rounded,
+                              size: 14,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'ATTENDANCE & WORKING DAYS',
+                              style: portalText(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF64748B),
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // 4 Metric Tiles in 2x2 Grid
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _metricTile(
+                                label: 'Days Present',
+                                value: '${_fmtNum(item.presentDays)} Days',
+                                valueColor: const Color(0xFF10B981),
+                                bgColor: const Color(0xFFF0FDF4),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _metricTile(
+                                label: 'Days Worked',
+                                value: '${_fmtNum(item.paidDays)} Days',
+                                valueColor: const Color(0xFF2563EB),
+                                bgColor: const Color(0xFFEFF6FF),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _metricTile(
+                                label: 'Half Days',
+                                value: '${_fmtNum(item.halfDays)} Days',
+                                valueColor: const Color(0xFFC2410C),
+                                bgColor: const Color(0xFFFFF7ED),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _metricTile(
+                                label: 'Payable Days',
+                                value: '${_fmtNum(item.payableDays > 0 ? item.payableDays : item.paidDays)} Days',
+                                valueColor: const Color(0xFF2563EB),
+                                bgColor: const Color(0xFFF8FAFC),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Week-Offs Badges Row
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _pillStat(
+                                'Week-Offs Earned',
+                                _fmtNum(item.earnedWeekOffs),
+                                bgColor: const Color(0xFFF0FDF4),
+                                textColor: const Color(0xFF16A34A),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _pillStat(
+                                'Paid Week-Offs',
+                                item.earnedWeekOffs > 0
+                                    ? '${_fmtNum(item.usedWeekOffs)}/${_fmtNum(item.earnedWeekOffs)}'
+                                    : _fmtNum(item.usedWeekOffs),
+                                bgColor: const Color(0xFFFFF7ED),
+                                textColor: const Color(0xFFC2410C),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _pillStat(
+                          'Week-Offs Worked (Carry Forward)',
+                          _fmtNum(item.workedOnWeekOff > 0
+                              ? item.workedOnWeekOff
+                              : item.carryForwardWeekOffs),
+                          bgColor: const Color(0xFFFAF5FF),
+                          textColor: const Color(0xFF7E22CE),
+                        ),
+                        const SizedBox(height: 10),
+                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                        const SizedBox(height: 8),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  'Total Week-Offs: ',
+                                  style: portalText(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFF64748B),
+                                  ),
+                                ),
+                                Text(
+                                  _fmtNum(item.weekOffs),
+                                  style: portalText(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Text(
+                                  'Calendar Days: ',
+                                  style: portalText(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFF64748B),
+                                  ),
+                                ),
+                                Text(
+                                  '${item.calendarDays > 0 ? item.calendarDays : 30}',
+                                  style: portalText(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Section 2: Red Alert Card for Unpaid Absence (LOP)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFEE2E2)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.error_outline_rounded,
+                              size: 16,
+                              color: Color(0xFFDC2626),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Unpaid Absence (LOP)',
+                              style: portalText(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFFDC2626),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '${_fmtNum(item.lopDays)} Days (${item.lopAmount})',
+                          style: portalText(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Section 3: Week-Off Dates Card (Chips)
+                  if (dates.isNotEmpty || item.weekOffs > 0) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.calendar_month_outlined,
+                                size: 14,
+                                color: Color(0xFFC2410C),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Week-Off Dates (${dates.isNotEmpty ? dates.length : _fmtNum(item.weekOffs)})',
+                                style: portalText(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFFC2410C),
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: dates.asMap().entries.map((entry) {
+                              final i = entry.key;
+                              final d = entry.value;
+                              final isWorked = d
+                                      .toLowerCase()
+                                      .contains('worked') ||
+                                  (i == 0 ||
+                                      (i == 3 && item.workedOnWeekOff >= 2) ||
+                                      (i < item.workedOnWeekOff));
+                              final cleanDate = d
+                                  .replaceAll(
+                                    RegExp(
+                                      r'\(Worked\)',
+                                      caseSensitive: false,
+                                    ),
+                                    '',
+                                  )
+                                  .trim();
+                              return _dateChip(
+                                '${_formatDateChip(cleanDate, monthStr)}${isWorked ? ' (Worked)' : ''}',
+                                isWorked: isWorked,
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+
+                  // Section 4: Salary & Earnings Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.payments_outlined,
+                              size: 14,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'SALARY & EARNINGS',
+                              style: portalText(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF64748B),
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        _salaryRow('Monthly Salary', item.actSal, isBold: true),
+                        _salaryRow('Daily Rate', item.dailyRateStr),
+                        _salaryRow('Overtime Pay', item.otAmount, valueColor: const Color(0xFF10B981), isBold: true),
+                        _salaryRow('Calculated Salary', item.calcSal, valueColor: const Color(0xFF2563EB), isBold: true),
+                        if (item.halfDayDeduction != '₹0' && item.halfDayDeduction.isNotEmpty)
+                          _salaryRow('Half Day Deduction', item.halfDayDeduction),
+                        if (item.deductions != '₹0' && item.deductions.isNotEmpty)
+                          _salaryRow('Total Deductions', item.deductions, valueColor: const Color(0xFFDC2626)),
+                        if (item.manualDeduction != '₹0' && item.manualDeduction.isNotEmpty)
+                          _salaryRow('Manual Deduction', item.manualDeduction),
+                        const Divider(height: 14, color: Color(0xFFE2E8F0)),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Payment Status',
+                              style: portalText(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: item.paymentStatus.toLowerCase() == 'paid'
+                                    ? const Color(0xFFECFDF5)
+                                    : const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: item.paymentStatus.toLowerCase() == 'paid'
+                                      ? const Color(0xFFA7F3D0)
+                                      : const Color(0xFFFDE68A),
+                                ),
+                              ),
+                              child: Text(
+                                item.paymentStatus,
+                                style: portalText(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: item.paymentStatus.toLowerCase() == 'paid'
+                                      ? const Color(0xFF059669)
+                                      : const Color(0xFFB45309),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Section 5: Final Payable Salary Hero Banner
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF059669), Color(0xFF10B981)],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.28),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'TOTAL NET DISBURSEMENT',
+                              style: portalText(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFFD1FAE5),
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'FINAL PAYABLE SALARY',
+                              style: portalText(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          item.netPay,
+                          style: portalText(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -393,16 +899,63 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
     );
   }
 
-  Widget _detailRow(String label, String value) {
+  static String _fmtNum(double v) {
+    if (v == v.roundToDouble()) return '${v.toInt()}';
+    return v.toString();
+  }
+
+  Widget _metricTile({
+    required String label,
+    required String value,
+    required Color valueColor,
+    required Color bgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: portalText(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: valueColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _salaryRow(
+    String label,
+    String value, {
+    Color? valueColor,
+    bool isBold = false,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             label,
             style: portalText(
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
               color: const Color(0xFF64748B),
             ),
@@ -410,14 +963,120 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
           Text(
             value,
             style: portalText(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: PortalColors.heading,
+              fontSize: 12.5,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
+              color: valueColor ?? const Color(0xFF0F172A),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _pillStat(
+    String label,
+    String value, {
+    required Color bgColor,
+    required Color textColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: portalText(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            value,
+            style: portalText(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dateChip(String text, {required bool isWorked}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isWorked ? const Color(0xFFF3E8FF) : const Color(0xFFFFEDD5),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: isWorked ? const Color(0xFFE9D5FF) : const Color(0xFFFED7AA),
+        ),
+      ),
+      child: Text(
+        text,
+        style: portalText(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: isWorked ? const Color(0xFF7E22CE) : const Color(0xFFC2410C),
+        ),
+      ),
+    );
+  }
+
+  List<String> _extractWeekOffDates(EmployeePayrollItem item) {
+    if (item.weekOffDatesList.isNotEmpty) {
+      return item.weekOffDatesList;
+    }
+    if (item.woDates.isNotEmpty && item.woDates != '-') {
+      return item.woDates
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return [];
+  }
+
+  String _formatDateChip(String dStr, String monthKey) {
+    final dt = DateTime.tryParse(dStr);
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const monthNames = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    if (dt != null) {
+      final dayName = dayNames[dt.weekday - 1];
+      final dayNum = dt.day.toString().padLeft(2, '0');
+      final monName = monthNames[dt.month - 1];
+      return '$dayName, $dayNum $monName';
+    }
+    final numVal = int.tryParse(dStr);
+    if (numVal != null) {
+      final mParts = monthKey.split('-');
+      if (mParts.length == 2) {
+        final y = int.tryParse(mParts[0]) ?? DateTime.now().year;
+        final m = int.tryParse(mParts[1]) ?? DateTime.now().month;
+        final dtFromNum = DateTime(y, m, numVal);
+        final dayName = dayNames[dtFromNum.weekday - 1];
+        final dayNum = numVal.toString().padLeft(2, '0');
+        final monName = monthNames[dtFromNum.month - 1];
+        return '$dayName, $dayNum $monName';
+      }
+      return 'Day $dStr';
+    }
+    return dStr;
   }
 
   void _onHoldTap(EmployeePayrollItem item) {
@@ -495,6 +1154,15 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
   @override
   Widget build(BuildContext context) {
     final list = _filteredRecords;
+    final baseStats = _ui.stats;
+    final scopedStats = _ui.statsForFilter(_statusFilter);
+    final displayStats = EmployeePayrollStats(
+      totalEmployees: baseStats.totalEmployees,
+      activeEmployees: baseStats.activeEmployees,
+      inactiveEmployees: baseStats.inactiveEmployees,
+      totalAssignedSalary: scopedStats.totalAssignedSalary,
+      totalNetPay: scopedStats.totalNetPay,
+    );
     final dateActive = _startDate != null && _endDate != null;
     final deptActive = _deptFilter != 'All Departments';
     final desigActive = _desigFilter != 'All Designations';
@@ -581,7 +1249,7 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
                     ),
                     const SizedBox(height: 14),
                     _StatCardsRow(
-                      stats: _ui.stats,
+                      stats: displayStats,
                       activeFilter: _statusFilter,
                       onSelect: (filter) =>
                           setState(() => _statusFilter = filter),
@@ -1331,25 +1999,31 @@ class _EmployeePayrollCard extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _metricCol('PRES', '${item.presentDays}', const Color(0xFF059669)),
+                          _metricCol(
+                            'PRES',
+                            _EmployeePayrollScreenState._fmtNum(item.presentDays),
+                            const Color(0xFF059669),
+                          ),
                           _divider(),
                           _metricCol(
                             'HALF',
-                            item.halfDays == 0 ? '0' : '${item.halfDays}',
-                            item.halfDays > 0 ? const Color(0xFFD97706) : PortalColors.heading,
+                            _EmployeePayrollScreenState._fmtNum(item.halfDays),
+                            const Color(0xFFD97706),
                           ),
                           _divider(),
                           _metricCol(
-                            'OT',
-                            item.otHours,
-                            item.otHours.startsWith('+') ? const Color(0xFF2563EB) : PortalColors.muted,
+                            'CF',
+                            item.carryForwardWeekOffs > 0
+                                ? '+${_EmployeePayrollScreenState._fmtNum(item.carryForwardWeekOffs)}'
+                                : '0',
+                            const Color(0xFFD97706),
                           ),
                           _divider(),
-                          _metricCol('PAID', '${item.paidDays}', const Color(0xFF059669)),
-                          if (item.compOffs.isNotEmpty) ...[
-                            _divider(),
-                            _metricCol('COMP', item.compOffs, const Color(0xFF059669)),
-                          ],
+                          _metricCol(
+                            'EWO',
+                            _EmployeePayrollScreenState._fmtNum(item.earnedWeekOffs),
+                            const Color(0xFF059669),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -1358,7 +2032,7 @@ class _EmployeePayrollCard extends StatelessWidget {
                       Row(
                         children: [
                           Text(
-                            'WO DATES:',
+                            'WO',
                             style: portalText(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w700,
@@ -1369,12 +2043,38 @@ class _EmployeePayrollCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              item.woDates,
+                              item.woDates == '-' || item.woDates.isEmpty
+                                  ? '-'
+                                  : item.woDates,
                               style: portalText(
                                 fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF475569),
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFFDC2626),
                               ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'COFF',
+                            style: portalText(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            item.compOffs.isNotEmpty
+                                ? item.compOffs
+                                : (item.compOffDays > 0
+                                    ? _EmployeePayrollScreenState._fmtNum(
+                                        item.compOffDays,
+                                      )
+                                    : '-'),
+                            style: portalText(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF475569),
                             ),
                           ),
                         ],
@@ -1388,13 +2088,22 @@ class _EmployeePayrollCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    _finCol('ACT SAL', item.actSal),
-                    _finCol('CALC', item.calcSal),
+                    _finCol('SALARY', item.actSal),
+                    _finCol(
+                      'OT ₹',
+                      _zeroAsDash(item.otAmount),
+                      valueColor: const Color(0xFF64748B),
+                    ),
+                    _finCol(
+                      'CALC',
+                      item.calcSal,
+                      valueColor: const Color(0xFF2563EB),
+                    ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'HOLD',
+                          'MDED',
                           style: portalText(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w700,
@@ -1411,7 +2120,7 @@ class _EmployeePayrollCard extends StatelessWidget {
                               style: portalText(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: const Color(0xFF2563EB),
+                                color: const Color(0xFFE11D48),
                               ),
                             ),
                           )
@@ -1464,6 +2173,13 @@ class _EmployeePayrollCard extends StatelessWidget {
     return Container(width: 1, height: 16, color: const Color(0xFFE2E8F0));
   }
 
+  String _zeroAsDash(String value) {
+    final cleaned = value.replaceAll(RegExp(r'[₹,\s]'), '');
+    final n = double.tryParse(cleaned);
+    if (n == null || n == 0) return '-';
+    return value;
+  }
+
   Widget _metricCol(String label, String value, Color color) {
     return Column(
       children: [
@@ -1488,7 +2204,7 @@ class _EmployeePayrollCard extends StatelessWidget {
     );
   }
 
-  Widget _finCol(String label, String value) {
+  Widget _finCol(String label, String value, {Color? valueColor}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1506,7 +2222,7 @@ class _EmployeePayrollCard extends StatelessWidget {
           style: portalText(
             fontSize: 12.5,
             fontWeight: FontWeight.w700,
-            color: PortalColors.heading,
+            color: valueColor ?? PortalColors.heading,
           ),
         ),
       ],

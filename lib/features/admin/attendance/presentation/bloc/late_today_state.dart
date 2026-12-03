@@ -7,12 +7,16 @@ abstract class LateTodayState extends Equatable {
     this.searchQuery = '',
     this.selectedDate,
     this.selectedMonth,
+    this.selectedFromDate,
+    this.selectedToDate,
   });
 
   final LateTodayUi ui;
   final String searchQuery;
   final String? selectedDate;
   final String? selectedMonth;
+  final String? selectedFromDate;
+  final String? selectedToDate;
 
   @override
   List<Object?> get props => [
@@ -20,6 +24,8 @@ abstract class LateTodayState extends Equatable {
         searchQuery,
         selectedDate,
         selectedMonth,
+        selectedFromDate,
+        selectedToDate,
       ];
 }
 
@@ -29,59 +35,54 @@ class LateTodayInitial extends LateTodayState {
 
 class LateTodayLoading extends LateTodayState {
   const LateTodayLoading({
-    required LateTodayUi ui,
-    String searchQuery = '',
-    String? selectedDate,
-    String? selectedMonth,
-  }) : super(
-          ui: ui,
-          searchQuery: searchQuery,
-          selectedDate: selectedDate,
-          selectedMonth: selectedMonth,
-        );
+    required super.ui,
+    super.searchQuery,
+    super.selectedDate,
+    super.selectedMonth,
+    super.selectedFromDate,
+    super.selectedToDate,
+  });
 }
 
 class LateTodayLoaded extends LateTodayState {
   const LateTodayLoaded({
-    required LateTodayUi ui,
-    String searchQuery = '',
-    String? selectedDate,
-    String? selectedMonth,
-  }) : super(
-          ui: ui,
-          searchQuery: searchQuery,
-          selectedDate: selectedDate,
-          selectedMonth: selectedMonth,
-        );
+    required super.ui,
+    super.searchQuery,
+    super.selectedDate,
+    super.selectedMonth,
+    super.selectedFromDate,
+    super.selectedToDate,
+  });
 
   LateTodayLoaded copyWith({
     LateTodayUi? ui,
     String? searchQuery,
     String? selectedDate,
     String? selectedMonth,
+    String? selectedFromDate,
+    String? selectedToDate,
   }) {
     return LateTodayLoaded(
       ui: ui ?? this.ui,
       searchQuery: searchQuery ?? this.searchQuery,
       selectedDate: selectedDate ?? this.selectedDate,
       selectedMonth: selectedMonth ?? this.selectedMonth,
+      selectedFromDate: selectedFromDate ?? this.selectedFromDate,
+      selectedToDate: selectedToDate ?? this.selectedToDate,
     );
   }
 }
 
 class LateTodayFailureState extends LateTodayState {
   const LateTodayFailureState({
-    required LateTodayUi ui,
+    required super.ui,
     required this.message,
-    String searchQuery = '',
-    String? selectedDate,
-    String? selectedMonth,
-  }) : super(
-          ui: ui,
-          searchQuery: searchQuery,
-          selectedDate: selectedDate,
-          selectedMonth: selectedMonth,
-        );
+    super.searchQuery,
+    super.selectedDate,
+    super.selectedMonth,
+    super.selectedFromDate,
+    super.selectedToDate,
+  });
 
   final String message;
 
@@ -92,5 +93,7 @@ class LateTodayFailureState extends LateTodayState {
         searchQuery,
         selectedDate,
         selectedMonth,
+        selectedFromDate,
+        selectedToDate,
       ];
 }

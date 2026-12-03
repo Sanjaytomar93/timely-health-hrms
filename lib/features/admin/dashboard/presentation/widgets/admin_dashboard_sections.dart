@@ -214,70 +214,47 @@ class AdminStatCardsGrid extends StatelessWidget {
 
     final items = [
       _StatCardItem(
-        title: 'PRESENT TODAY',
+        title: 'Present Today',
         value: present.value,
-        subtitle: 'employees present',
         icon: Icons.how_to_reg_outlined,
-        iconColor: const Color(0xFF10B981),
-        bgColor: const Color(0xFFECFDF5),
+        accent: const Color(0xFF10B981),
         onTap: onPresentTap,
       ),
       _StatCardItem(
-        title: 'ABSENT TODAY',
+        title: 'Absent Today',
         value: absent.value,
-        subtitle: 'absent employees',
-        icon: Icons.person_remove_outlined,
-        iconColor: const Color(0xFFEF4444),
-        bgColor: const Color(0xFFFEF2F2),
+        icon: Icons.person_off_outlined,
+        accent: const Color(0xFFEF4444),
         onTap: onAbsentTap,
       ),
       _StatCardItem(
-        title: 'LATE ARRIVAL',
+        title: 'Late Arrival',
         value: lateM.value,
-        subtitle: 'late arrivals',
         icon: Icons.access_time_rounded,
-        iconColor: const Color(0xFFF59E0B),
-        bgColor: const Color(0xFFFFFBEB),
+        accent: const Color(0xFFF59E0B),
         onTap: onLateTap,
       ),
       _StatCardItem(
-        title: 'ATTENDANCE RATE',
+        title: 'Attendance Rate',
         value: rate.value,
-        subtitle: 'overall rate',
         icon: Icons.trending_up_rounded,
-        iconColor: const Color(0xFF3B82F6),
-        bgColor: const Color(0xFFEFF6FF),
+        accent: const Color(0xFF3B82F6),
         onTap: onRateTap,
       ),
     ];
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          const horizontalPadding = 32.0;
-          const spacing = 8.0;
-          final cardWidth =
-              ((constraints.maxWidth - horizontalPadding - (2 * spacing)) / 3)
-                  .clamp(100.0, 200.0);
-
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                for (var i = 0; i < items.length; i++) ...[
-                  if (i > 0) const SizedBox(width: spacing),
-                  _GridStatCard(
-                    item: items[i],
-                    width: cardWidth,
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(child: _GridStatCard(item: items[i])),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -287,117 +264,90 @@ class _StatCardItem {
   const _StatCardItem({
     required this.title,
     required this.value,
-    required this.subtitle,
     required this.icon,
-    required this.iconColor,
-    required this.bgColor,
+    required this.accent,
     this.onTap,
   });
 
   final String title;
   final String value;
-  final String subtitle;
   final IconData icon;
-  final Color iconColor;
-  final Color bgColor;
+  final Color accent;
   final VoidCallback? onTap;
 }
 
 class _GridStatCard extends StatelessWidget {
-  const _GridStatCard({
-    required this.item,
-    required this.width,
-  });
+  const _GridStatCard({required this.item});
 
   final _StatCardItem item;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: item.onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Ink(
-          width: width,
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ],
+    final radius = BorderRadius.circular(14);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        item.title,
-                        style: portalText(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF64748B),
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: item.onTap,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: item.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  const SizedBox(width: 4),
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: item.bgColor,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(item.icon, size: 14, color: item.iconColor),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
+                  alignment: Alignment.center,
+                  child: Icon(item.icon, size: 17, color: item.accent),
+                ),
+                const SizedBox(height: 10),
+                Text(
                   item.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: portalText(
-                    fontSize: 20,
+                    fontSize: 18,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
+                    color: PortalColors.heading,
                     height: 1.1,
                   ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  item.subtitle,
+                const SizedBox(height: 4),
+                Text(
+                  item.title,
+                  maxLines: 2,
+                  softWrap: true,
                   style: portalText(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: PortalColors.muted,
+                    height: 1.3,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -504,45 +454,52 @@ class AdminTodayAttendanceCard extends StatelessWidget {
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final s in slices)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3.5),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: s.color,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                s.label,
-                                style: portalText(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: PortalColors.secondaryText,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final s in slices)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: s.color,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
-                            ),
-                            Text(
-                              '${s.count} (${s.percentLabel})',
-                              style: portalText(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: PortalColors.heading,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  s.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: portalText(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: PortalColors.secondaryText,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Text(
+                                '${s.count} (${s.percentLabel})',
+                                style: portalText(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: PortalColors.heading,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1125,10 +1082,12 @@ class AdminExceptionsCard extends StatelessWidget {
     super.key,
     required this.items,
     this.onViewAll,
+    this.onItemTap,
   });
 
   final List<AdminExceptionItem> items;
   final VoidCallback? onViewAll;
+  final ValueChanged<AdminExceptionItem>? onItemTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1183,49 +1142,63 @@ class AdminExceptionsCard extends StatelessWidget {
           const SizedBox(height: 12),
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onItemTap == null ? null : () => onItemTap!(items[i]),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF1F5F9)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: items[i].color.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${items[i].count}',
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: items[i].color,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFF1F5F9)),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: items[i].color.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          items[i].icon,
+                          size: 16,
+                          color: items[i].color,
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      items[i].label,
-                      style: portalText(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: PortalColors.heading,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          items[i].label,
+                          style: portalText(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: PortalColors.heading,
+                          ),
+                        ),
                       ),
-                    ),
+                      Text(
+                        '${items[i].count}',
+                        style: portalText(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: items[i].color,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: PortalColors.muted,
+                      ),
+                    ],
                   ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: PortalColors.muted,
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -1487,7 +1460,10 @@ class AdminDeptPerformanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ranked = [...items]..sort((a, b) => b.percent.compareTo(a.percent));
+    final ranked = items
+        .where((e) => e.name.trim().toLowerCase() != 'marketing')
+        .toList()
+      ..sort((a, b) => b.percent.compareTo(a.percent));
 
     return DashboardCard(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),

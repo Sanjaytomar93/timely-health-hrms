@@ -20,17 +20,19 @@ class DownloadNotification {
     'com.timelayhealth.timelay_health/downloads',
   );
 
-  static Future<DownloadSaveResult?> savePdfAndNotify({
+  static Future<DownloadSaveResult?> saveFileAndNotify({
     required List<int> bytes,
     required String fileName,
+    String? mimeType,
   }) async {
     if (kIsWeb || !Platform.isAndroid) return null;
     try {
       final raw = await _channel.invokeMethod<dynamic>(
-        'savePdfAndNotify',
+        'saveFileAndNotify',
         {
           'fileName': fileName,
           'bytes': Uint8List.fromList(bytes),
+          if (mimeType != null && mimeType.isNotEmpty) 'mimeType': mimeType,
         },
       );
       if (raw is! Map) return null;
@@ -47,5 +49,16 @@ class DownloadNotification {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<DownloadSaveResult?> savePdfAndNotify({
+    required List<int> bytes,
+    required String fileName,
+  }) {
+    return saveFileAndNotify(
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: 'application/pdf',
+    );
   }
 }

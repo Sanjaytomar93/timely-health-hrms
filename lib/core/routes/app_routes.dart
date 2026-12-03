@@ -8,6 +8,7 @@ import 'package:timelay_health/features/admin/attendance/presentation/screens/la
 import 'package:timelay_health/features/admin/attendance/presentation/screens/today_attendance_screen.dart';
 import 'package:timelay_health/features/admin/employees/presentation/screens/employee_list_screen.dart';
 import 'package:timelay_health/features/admin/expense/presentation/screens/admin_expense_management_screen.dart';
+import 'package:timelay_health/features/admin/other_expense/presentation/screens/admin_other_expense_screen.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/screens/admin_leave_requests_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/employee_payroll_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/payroll_overview_screen.dart';
@@ -25,6 +26,7 @@ import 'package:timelay_health/features/leaves/presentation/screens/leaves_scree
 import 'package:timelay_health/features/events/presentation/screens/admin_events_screen.dart';
 import 'package:timelay_health/features/events/presentation/screens/my_events_screen.dart';
 import 'package:timelay_health/features/expense/presentation/screens/expense_screen.dart';
+import 'package:timelay_health/features/expense/presentation/screens/other_expense_screen.dart';
 import 'package:timelay_health/features/issues/presentation/screens/issues_screen.dart';
 import 'package:timelay_health/features/letters/presentation/models/employee_letter.dart';
 import 'package:timelay_health/features/letters/presentation/screens/letter_viewer_screen.dart';
@@ -57,6 +59,7 @@ abstract final class AppRoutes {
   static const holidayCalendar = '/profile/calendar';
   static const payslips = '/profile/payslips';
   static const expense = '/profile/expense';
+  static const otherExpense = '/profile/other-expense';
   static const issues = '/profile/issues';
   static const visits = '/profile/visits';
   static const letters = '/profile/letters';
@@ -70,12 +73,15 @@ abstract final class AppRoutes {
   static const opDashboard = '/op/dashboard';
   static const opWalkin = '/op/walkin';
   static const opOnlineBookings = '/op/online-bookings';
-  static const opReferralManagement = '/op/referral-management';
-  static const opReferralBookings = '/op/referral-bookings';
+  static const opCustomerManagement = '/op/customer-management';
+  static const opCustomerBookings = '/op/customer-bookings';
   static const opAppointmentSlots = '/op/appointment-slots';
   static const opDoctors = '/op/doctors';
   static const opServices = '/op/services';
   static const opRevenueAnalytics = '/op/revenue-analytics';
+  static const opCashClosing = '/op/cash-closing';
+  static const opAccounts = '/op/accounts';
+  static const opRetailPharmacy = '/op/retail-pharmacy';
   static const employeeList = '/admin/employee-list';
   static const attendanceSummary = '/admin/attendance-summary';
   static const attendanceRecords = '/admin/attendance-records';
@@ -87,6 +93,7 @@ abstract final class AppRoutes {
   static const employeePayroll = '/admin/employee-payroll';
   static const adminShift = '/admin/shift';
   static const adminExpense = '/admin/expense';
+  static const adminOtherExpense = '/admin/other-expense';
   static const leaves = '/leaves';
   static const digitalLeads = '/digital-leads';
   static const locationManagement = '/admin/location-management';
@@ -178,9 +185,21 @@ abstract final class AppRoutes {
           settings: settings,
         );
 
+      case otherExpense:
+        return MaterialPageRoute<void>(
+          builder: (_) => const OtherExpenseScreen(),
+          settings: settings,
+        );
+
       case adminExpense:
         return MaterialPageRoute<void>(
           builder: (_) => const AdminExpenseManagementScreen(),
+          settings: settings,
+        );
+
+      case adminOtherExpense:
+        return MaterialPageRoute<void>(
+          builder: (_) => const AdminOtherExpenseScreen(),
           settings: settings,
         );
 
@@ -292,13 +311,13 @@ abstract final class AppRoutes {
           settings: settings,
         );
 
-      case opReferralManagement:
+      case opCustomerManagement:
         return MaterialPageRoute<void>(
           builder: (_) => const OpManagementShell(initialTab: 5),
           settings: settings,
         );
 
-      case opReferralBookings:
+      case opCustomerBookings:
         return MaterialPageRoute<void>(
           builder: (_) => const OpManagementShell(initialTab: 6),
           settings: settings,
@@ -313,6 +332,14 @@ abstract final class AppRoutes {
       case opRevenueAnalytics:
         return MaterialPageRoute<void>(
           builder: (_) => const OpManagementShell(initialTab: 8),
+          settings: settings,
+        );
+
+      case opCashClosing:
+      case opAccounts:
+      case opRetailPharmacy:
+        return MaterialPageRoute<void>(
+          builder: (_) => const OpManagementShell(initialTab: 9),
           settings: settings,
         );
 

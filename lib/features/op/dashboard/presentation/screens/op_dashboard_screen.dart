@@ -89,11 +89,11 @@ class _OpDashboardScreenState extends State<OpDashboardScreen> {
                         widget.onOpenTab?.call(7);
                         return;
                       }
-                      if (action.label == 'Referral Management') {
+                      if (action.label == 'Customer Management') {
                         widget.onOpenTab?.call(5);
                         return;
                       }
-                      if (action.label == 'Referral Booking') {
+                      if (action.label == 'Customer Booking') {
                         widget.onOpenTab?.call(6);
                         return;
                       }

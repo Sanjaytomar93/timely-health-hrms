@@ -9,6 +9,7 @@ class OpTopBar extends StatelessWidget {
   const OpTopBar({
     super.key,
     this.title = 'OP Dashboard',
+    this.subtitle,
     this.onMenuTap,
     this.light = true,
     this.showBack = false,
@@ -16,6 +17,7 @@ class OpTopBar extends StatelessWidget {
   });
 
   final String title;
+  final String? subtitle;
   final VoidCallback? onMenuTap;
   final bool light;
   final bool showBack;
@@ -66,17 +68,36 @@ class OpTopBar extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.3,
-                    height: 1.1,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.3,
+                        height: 1.15,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 1.5),
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               const TopNotificationButton(),

@@ -338,7 +338,7 @@ class PayslipUiMapper {
       approvedLeaves: month.approvedLeavesLabel,
       compOffTaken: _qty(month.compOffEarned),
       compOffUsed: _qty(month.compOffUsed),
-      compOffBalance: _qty(month.compOffBalance),
+      compOffBalance: _qty(month.compOffEarned - month.compOffUsed),
       metrics: [
         SalaryMetricUi(value: _qty(month.presentDays), label: 'Present'),
         SalaryMetricUi(value: _qty(month.workingDays), label: 'Working'),

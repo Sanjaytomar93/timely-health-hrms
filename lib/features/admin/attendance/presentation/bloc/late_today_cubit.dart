@@ -14,25 +14,56 @@ class LateTodayCubit extends Cubit<LateTodayState> {
   Future<void> load({
     String? date,
     String? month,
+    String? fromDate,
+    String? toDate,
     bool isRefresh = false,
     bool clearDate = false,
+    bool clearMonth = false,
   }) async {
-    final effectiveDate = clearDate ? null : (date ?? state.selectedDate);
-    final effectiveMonth = month ?? state.selectedMonth;
+    final String? effectiveDate;
+    final String? effectiveFromDate;
+    final String? effectiveToDate;
+    final String? effectiveMonth;
+
+    if (fromDate != null && toDate != null) {
+      effectiveFromDate = fromDate;
+      effectiveToDate = toDate;
+      effectiveDate = null;
+      effectiveMonth = null;
+    } else if (date != null) {
+      effectiveDate = date;
+      effectiveFromDate = null;
+      effectiveToDate = null;
+      effectiveMonth = null;
+    } else if (month != null) {
+      effectiveMonth = month.isNotEmpty ? month : null;
+      effectiveDate = null;
+      effectiveFromDate = null;
+      effectiveToDate = null;
+    } else {
+      effectiveDate = clearDate ? null : state.selectedDate;
+      effectiveFromDate = clearDate ? null : state.selectedFromDate;
+      effectiveToDate = clearDate ? null : state.selectedToDate;
+      effectiveMonth = clearMonth ? null : state.selectedMonth;
+    }
 
     if (!isRefresh && state is LateTodayLoading) return;
 
     emit(LateTodayLoading(
-      ui: state.ui,
+      ui: isRefresh ? state.ui : state.ui,
       searchQuery: state.searchQuery,
       selectedDate: effectiveDate,
       selectedMonth: effectiveMonth,
+      selectedFromDate: effectiveFromDate,
+      selectedToDate: effectiveToDate,
     ));
 
     try {
       final ui = await _repository.getLateRecords(
         date: effectiveDate,
         month: effectiveMonth,
+        fromDate: effectiveFromDate,
+        toDate: effectiveToDate,
       );
 
       if (isClosed) return;
@@ -41,6 +72,8 @@ class LateTodayCubit extends Cubit<LateTodayState> {
         searchQuery: state.searchQuery,
         selectedDate: effectiveDate,
         selectedMonth: effectiveMonth,
+        selectedFromDate: effectiveFromDate,
+        selectedToDate: effectiveToDate,
       ));
     } catch (e) {
       if (isClosed) return;
@@ -53,6 +86,8 @@ class LateTodayCubit extends Cubit<LateTodayState> {
         searchQuery: state.searchQuery,
         selectedDate: effectiveDate,
         selectedMonth: effectiveMonth,
+        selectedFromDate: effectiveFromDate,
+        selectedToDate: effectiveToDate,
       ));
     }
   }

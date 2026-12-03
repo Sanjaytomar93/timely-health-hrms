@@ -58,12 +58,6 @@ class SalaryDetailsSheet extends StatelessWidget {
                     const SizedBox(height: 12),
                     _WeekChips(weeks: payslip.weeks),
                   ],
-                  const SizedBox(height: 12),
-                  _CompOffStrip(
-                    taken: payslip.compOffTaken,
-                    used: payslip.compOffUsed,
-                    balance: payslip.compOffBalance,
-                  ),
                   if (!payslip.canDownload) ...[
                     const SizedBox(height: 12),
                     Container(
@@ -765,90 +759,6 @@ class _WeekRow extends StatelessWidget {
   }
 }
 
-class _CompOffStrip extends StatelessWidget {
-  const _CompOffStrip({
-    required this.taken,
-    required this.used,
-    required this.balance,
-  });
-
-  final String taken;
-  final String used;
-  final String balance;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      decoration: BoxDecoration(
-        color: PortalColors.brandTint,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          _CompCell('Earned', taken, const Color(0xFF3D7AFE)),
-          _CompOp('−'),
-          _CompCell('Used', used, PortalColors.heading),
-          _CompOp('='),
-          _CompCell('Balance', balance, PortalColors.brand),
-        ],
-      ),
-    );
-  }
-}
-
-class _CompOp extends StatelessWidget {
-  const _CompOp(this.op);
-  final String op;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: Text(
-        op,
-        style: portalText(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: PortalColors.muted,
-        ),
-      ),
-    );
-  }
-}
-
-class _CompCell extends StatelessWidget {
-  const _CompCell(this.label, this.value, this.color);
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: portalText(fontSize: 10, color: PortalColors.muted),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            value,
-            style: portalText(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: color,
-              height: 1.1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _SheetBtn extends StatelessWidget {
   const _SheetBtn({

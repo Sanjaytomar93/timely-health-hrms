@@ -41,13 +41,13 @@ const _opMenuCatalog = <_OpMenuItem>[
   ),
   _OpMenuItem(
     permission: 'op_referral_management_view',
-    title: 'Referral Management',
-    route: AppRoutes.opReferralManagement,
+    title: 'Customer Management',
+    route: AppRoutes.opCustomerManagement,
   ),
   _OpMenuItem(
     permission: 'op_referral_bookings_view',
-    title: 'Referral Bookings',
-    route: AppRoutes.opReferralBookings,
+    title: 'Customer Bookings',
+    route: AppRoutes.opCustomerBookings,
   ),
   _OpMenuItem(
     permission: 'op_appointment_slots_view',
@@ -68,6 +68,11 @@ const _opMenuCatalog = <_OpMenuItem>[
     permission: 'op_revenue_analytics_view',
     title: 'Revenue Analytics',
     route: AppRoutes.opRevenueAnalytics,
+  ),
+  _OpMenuItem(
+    permission: 'op_dashboard_view',
+    title: 'Cash Closing',
+    route: AppRoutes.opCashClosing,
   ),
 ];
 
@@ -128,6 +133,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         _expanded.add('requests');
       } else if (currentRoute == AppRoutes.adminShift ||
           currentRoute == AppRoutes.adminExpense ||
+          currentRoute == AppRoutes.adminOtherExpense ||
           currentRoute == AppRoutes.payrollDashboard ||
           currentRoute == AppRoutes.employeePayroll) {
         _expanded.add('admin');
@@ -135,16 +141,23 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.opDashboard ||
           currentRoute == AppRoutes.opWalkin ||
           currentRoute == AppRoutes.opOnlineBookings ||
-          currentRoute == AppRoutes.opReferralManagement ||
-          currentRoute == AppRoutes.opReferralBookings ||
+          currentRoute == AppRoutes.opCustomerManagement ||
+          currentRoute == AppRoutes.opCustomerBookings ||
           currentRoute == AppRoutes.opAppointmentSlots ||
           currentRoute == AppRoutes.opDoctors ||
           currentRoute == AppRoutes.opServices ||
-          currentRoute == AppRoutes.opRevenueAnalytics) {
+          currentRoute == AppRoutes.opRevenueAnalytics ||
+          currentRoute == AppRoutes.opCashClosing ||
+          currentRoute == AppRoutes.opAccounts ||
+          currentRoute == AppRoutes.opRetailPharmacy ||
+          OpShellNavigator.isActive) {
         _expanded.add('op');
       } else if (currentRoute == AppRoutes.events ||
           currentRoute == AppRoutes.myEvents) {
         _expanded.add('event');
+      } else if (currentRoute == AppRoutes.expense ||
+          currentRoute == AppRoutes.otherExpense) {
+        _expanded.add('expense');
       }
     }
   }
@@ -161,7 +174,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           ..remove('requests')
           ..remove('admin')
           ..remove('op')
-          ..remove('event');
+          ..remove('event')
+          ..remove('expense');
         _expanded.add(id);
       }
     });
@@ -172,12 +186,15 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     AppRoutes.opDashboard,
     AppRoutes.opWalkin,
     AppRoutes.opOnlineBookings,
-    AppRoutes.opReferralManagement,
-    AppRoutes.opReferralBookings,
+    AppRoutes.opCustomerManagement,
+    AppRoutes.opCustomerBookings,
     AppRoutes.opAppointmentSlots,
     AppRoutes.opDoctors,
     AppRoutes.opServices,
     AppRoutes.opRevenueAnalytics,
+    AppRoutes.opCashClosing,
+    AppRoutes.opAccounts,
+    AppRoutes.opRetailPharmacy,
   };
 
   Future<void> _open({String? route, String? soonLabel}) async {
@@ -247,11 +264,13 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           AppRoutes.adminShift,
           AppRoutes.payrollDashboard,
           AppRoutes.adminExpense,
+          AppRoutes.adminOtherExpense,
           AppRoutes.events,
           AppRoutes.myEvents,
           AppRoutes.visits,
           AppRoutes.payslips,
           AppRoutes.expense,
+          AppRoutes.otherExpense,
           AppRoutes.issues,
           AppRoutes.letters,
           AppRoutes.holidayCalendar,
@@ -293,7 +312,13 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     if (isAdmin) return _opMenuCatalog;
     if (employee == null) return const [];
     return _opMenuCatalog
-        .where((item) => employee.hasPermission(item.permission))
+        .where((item) =>
+            employee.hasPermission(item.permission) ||
+            ((item.route == AppRoutes.opCashClosing ||
+                    item.route == AppRoutes.opAccounts ||
+                    item.route == AppRoutes.opRetailPharmacy) &&
+                (employee.hasPermission('op_retail_pharmacy_view') ||
+                    employee.hasPermission('op_dashboard_view'))))
         .toList();
   }
 
@@ -302,6 +327,9 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     required List<_OpMenuItem> opItems,
   }) {
     if (opItems.isEmpty) return const [];
+    final opActiveTab =
+        OpShellNavigator.isActive ? OpShellNavigator.currentTab : null;
+
     return [
       _ExpandableMenuCard(
         title: 'OP Management',
@@ -315,9 +343,11 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           for (final item in opItems)
             _SubTile(
               title: item.title,
-              isSelected: currentRoute == item.route ||
-                  (item.route == AppRoutes.opDashboard &&
-                      currentRoute == AppRoutes.opManagement),
+              isSelected: OpShellNavigator.isActive
+                  ? OpShellNavigator.tabFromRoute(item.route) == opActiveTab
+                  : (currentRoute == item.route ||
+                      (item.route == AppRoutes.opDashboard &&
+                          currentRoute == AppRoutes.opManagement)),
               onTap: () => _open(route: item.route),
             ),
         ],
@@ -467,6 +497,11 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
             title: 'Expenses',
             isSelected: currentRoute == AppRoutes.adminExpense,
             onTap: () => _open(route: AppRoutes.adminExpense),
+          ),
+          _SubTile(
+            title: 'Other Expenses',
+            isSelected: currentRoute == AppRoutes.adminOtherExpense,
+            onTap: () => _open(route: AppRoutes.adminOtherExpense),
           ),
           _SubTile(
             title: 'Shift Management',
@@ -642,14 +677,26 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         isSelected: currentRoute == AppRoutes.payslips,
         onTap: () => _open(route: AppRoutes.payslips),
       ),
-      _MenuCard(
+      _ExpandableMenuCard(
         title: 'Expenses',
         subtitle: 'Claims & reimbursements',
         icon: Icons.show_chart_rounded,
         iconBg: const Color(0xFFEFF6FF),
         iconColor: const Color(0xFF2563EB),
-        isSelected: currentRoute == AppRoutes.expense,
-        onTap: () => _open(route: AppRoutes.expense),
+        expanded: _expanded.contains('expense'),
+        onToggle: () => _toggle('expense'),
+        children: [
+          _SubTile(
+            title: 'Travel Expenses',
+            isSelected: currentRoute == AppRoutes.expense,
+            onTap: () => _open(route: AppRoutes.expense),
+          ),
+          _SubTile(
+            title: 'Other Expenses',
+            isSelected: currentRoute == AppRoutes.otherExpense,
+            onTap: () => _open(route: AppRoutes.otherExpense),
+          ),
+        ],
       ),
       _MenuCard(
         title: 'Holidays',
