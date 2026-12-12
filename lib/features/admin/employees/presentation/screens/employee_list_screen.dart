@@ -7,6 +7,8 @@ import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
+import 'package:timelay_health/features/admin/employees/domain/repositories/employee_list_repository.dart';
+import 'package:timelay_health/features/admin/employees/domain/usecases/get_employee_list_usecase.dart';
 import 'package:timelay_health/features/admin/employees/presentation/bloc/employee_list_cubit.dart';
 import 'package:timelay_health/features/admin/employees/presentation/bloc/employee_list_state.dart';
 import 'package:timelay_health/features/admin/employees/presentation/models/employee_list_ui.dart';
@@ -16,7 +18,9 @@ import 'package:timelay_health/features/dashboard/presentation/widgets/home_side
 import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 
 class EmployeeListScreen extends StatefulWidget {
-  const EmployeeListScreen({super.key});
+  const EmployeeListScreen({super.key, this.repository});
+
+  final EmployeeListRepository? repository;
 
   @override
   State<EmployeeListScreen> createState() => _EmployeeListScreenState();
@@ -37,7 +41,11 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
   @override
   void initState() {
     super.initState();
-    _cubit = EmployeeListCubit()..load();
+    _cubit = EmployeeListCubit(
+      useCase: widget.repository != null
+          ? GetEmployeeListUseCase(widget.repository!)
+          : null,
+    )..load();
   }
 
   @override
@@ -72,12 +80,13 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
       return;
     }
     setState(() {
-      _statFilter = key;
       if (key == 'all') {
+        _statFilter = 'all';
         _dept = 'All Departments';
         _designation = 'All Designations';
         _location = null;
       } else {
+        _statFilter = _statFilter == key ? 'all' : key;
         _location = null;
       }
     });
@@ -468,7 +477,7 @@ class _LoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const AdminListShimmer(statCount: 3, cardCount: 6);
+    return const EmployeeListShimmer();
   }
 }
 
@@ -693,87 +702,183 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cards = [
-      (
-        'all',
-        _StatCard(
-          label: 'TOTAL EMPLOYEES',
-          value: '${stats.total}',
-          subtitle: 'all registered staff',
-          icon: Icons.groups_rounded,
-          iconColor: const Color(0xFF3B82F6),
-          iconBg: const Color(0xFFE8F0FE),
-          selected: selected == 'all',
+    return Column(
+      children: [
+        _TotalEmployeesCard(
+          total: stats.total,
           onTap: () => onTap('all'),
         ),
-      ),
-      (
-        'ACTIVE',
-        _StatCard(
-          label: 'ACTIVE EMPLOYEES',
-          value: '${stats.active}',
-          subtitle: 'currently working',
-          icon: Icons.person_rounded,
-          iconColor: const Color(0xFF22C55E),
-          iconBg: const Color(0xFFE8F8EF),
-          selected: selected == 'ACTIVE',
-          onTap: () => onTap('ACTIVE'),
+        const SizedBox(height: 10),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _StatCard(
+                  label: 'ACTIVE EMPLOYEES',
+                  value: '${stats.active}',
+                  subtitle: 'currently working',
+                  icon: Icons.person_rounded,
+                  cardColor: const Color(0xFF059669),
+                  selected: selected == 'ACTIVE',
+                  onTap: () => onTap('ACTIVE'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatCard(
+                  label: 'INACTIVE EMPLOYEES',
+                  value: '${stats.inactive}',
+                  subtitle: 'hidden from reports',
+                  icon: Icons.person_off_rounded,
+                  cardColor: const Color(0xFFDC2626),
+                  selected: selected == 'INACTIVE',
+                  onTap: () => onTap('INACTIVE'),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      (
-        'INACTIVE',
-        _StatCard(
-          label: 'INACTIVE EMPLOYEES',
-          value: '${stats.inactive}',
-          subtitle: 'hidden from reports',
-          icon: Icons.person_off_rounded,
-          iconColor: const Color(0xFFEF4444),
-          iconBg: const Color(0xFFFDECEC),
-          selected: selected == 'INACTIVE',
-          onTap: () => onTap('INACTIVE'),
+        const SizedBox(height: 8),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _StatCard(
+                  label: 'DEPARTMENTS',
+                  value: '${stats.departments}',
+                  subtitle: 'unique dept. units',
+                  icon: Icons.work_outline_rounded,
+                  cardColor: const Color(0xFF6366F1),
+                  selected: false,
+                  onTap: null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _StatCard(
+                  label: 'WORK LOCATIONS',
+                  value: '${stats.workLocations}',
+                  subtitle: 'assigned office sites',
+                  icon: Icons.location_on_rounded,
+                  cardColor: const Color(0xFF0D9488),
+                  selected: false,
+                  onTap: null,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      (
-        'departments',
-        _StatCard(
-          label: 'DEPARTMENTS',
-          value: '${stats.departments}',
-          subtitle: 'unique dept. units',
-          icon: Icons.work_outline_rounded,
-          iconColor: const Color(0xFF6366F1),
-          iconBg: const Color(0xFFEEF0FF),
-          selected: false,
-          onTap: null,
-        ),
-      ),
-      (
-        'locations',
-        _StatCard(
-          label: 'WORK LOCATIONS',
-          value: '${stats.workLocations}',
-          subtitle: 'assigned office sites',
-          icon: Icons.location_on_rounded,
-          iconColor: const Color(0xFF14B8A6),
-          iconBg: const Color(0xFFE6F7F5),
-          selected: false,
-          onTap: null,
-        ),
-      ),
-    ];
+      ],
+    );
+  }
+}
 
-    final screenW = MediaQuery.sizeOf(context).width;
-    const gap = 10.0;
-    final cardW = (screenW - 32 - (gap * 2)) / 3;
+class _TotalEmployeesCard extends StatelessWidget {
+  const _TotalEmployeesCard({
+    required this.total,
+    required this.onTap,
+  });
 
-    return SizedBox(
-      height: 102,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: cards.length,
-        separatorBuilder: (_, _) => const SizedBox(width: gap),
-        itemBuilder: (_, i) => SizedBox(
-          width: cardW,
-          child: cards[i].$2,
+  final int total;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(
+            colors: [
+              Color(0xFF1E1B4B),
+              Color(0xFF2E1065),
+              Color(0xFF312E81),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF1E1B4B).withValues(alpha: 0.25),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'TOTAL EMPLOYEES',
+                    style: portalText(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white70,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '$total',
+                        style: portalText(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'all registered staff',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: portalText(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white60,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  width: 1,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.groups_rounded,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -786,8 +891,7 @@ class _StatCard extends StatelessWidget {
     required this.value,
     required this.subtitle,
     required this.icon,
-    required this.iconColor,
-    required this.iconBg,
+    required this.cardColor,
     this.selected = false,
     this.onTap,
   });
@@ -796,87 +900,179 @@ class _StatCard extends StatelessWidget {
   final String value;
   final String subtitle;
   final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final Color cardColor;
   final bool selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? PortalColors.brand : PortalColors.border,
-              width: selected ? 1.4 : 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: PortalColors.brand.withValues(alpha: 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
+    final radius = BorderRadius.circular(14);
+    final surfaceEnd = Color.lerp(Colors.white, cardColor, 0.04)!;
+    final borderColor = selected
+        ? cardColor
+        : Color.lerp(const Color(0xFFE2E8F0), cardColor, 0.22)!;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          colors: selected
+              ? [
+                  cardColor.withValues(alpha: 0.13),
+                  cardColor.withValues(alpha: 0.05),
+                ]
+              : [Colors.white, surfaceEnd],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(
+          color: borderColor,
+          width: selected ? 1.5 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: cardColor.withValues(alpha: selected ? 0.18 : 0.07),
+            blurRadius: selected ? 10 : 8,
+            offset: const Offset(0, 3),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          splashColor: cardColor.withValues(alpha: 0.10),
+          highlightColor: cardColor.withValues(alpha: 0.05),
+          child: Stack(
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: portalText(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        color: PortalColors.muted,
-                        letterSpacing: 0.3,
-                        height: 1.25,
-                      ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 3.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        cardColor,
+                        cardColor.withValues(alpha: 0.55),
+                      ],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: iconBg,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(icon, size: 15, color: iconColor),
-                  ),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                value,
-                style: portalText(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: PortalColors.heading,
-                  height: 1,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: portalText(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  color: PortalColors.muted,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: selected
+                                    ? [
+                                        cardColor,
+                                        cardColor.withValues(alpha: 0.82),
+                                      ]
+                                    : [
+                                        cardColor.withValues(alpha: 0.16),
+                                        cardColor.withValues(alpha: 0.08),
+                                      ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              border: selected
+                                  ? null
+                                  : Border.all(
+                                      color: cardColor.withValues(alpha: 0.18),
+                                      width: 0.8,
+                                    ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              icon,
+                              size: 14.5,
+                              color: selected ? Colors.white : cardColor,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: portalText(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: selected
+                                      ? cardColor
+                                      : const Color(0xFF334155),
+                                  letterSpacing: 0.25,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            value,
+                            style: portalText(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w900,
+                              color: selected
+                                  ? cardColor
+                                  : const Color(0xFF0F172A),
+                              letterSpacing: -0.3,
+                              height: 1.0,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: portalText(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: selected
+                                      ? cardColor.withValues(alpha: 0.9)
+                                      : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

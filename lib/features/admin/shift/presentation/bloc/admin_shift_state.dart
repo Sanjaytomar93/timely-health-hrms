@@ -15,18 +15,18 @@ class AdminShiftInitial extends AdminShiftState {
 }
 
 class AdminShiftLoading extends AdminShiftState {
-  const AdminShiftLoading({required AdminShiftUi ui}) : super(ui: ui);
+  const AdminShiftLoading({required super.ui});
 }
 
 class AdminShiftLoaded extends AdminShiftState {
-  const AdminShiftLoaded({required AdminShiftUi ui}) : super(ui: ui);
+  const AdminShiftLoaded({required super.ui});
 }
 
 class AdminShiftFailureState extends AdminShiftState {
   const AdminShiftFailureState({
-    required AdminShiftUi ui,
+    required super.ui,
     required this.message,
-  }) : super(ui: ui);
+  });
 
   final String message;
 

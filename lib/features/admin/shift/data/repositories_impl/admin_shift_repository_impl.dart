@@ -1,28 +1,55 @@
 import 'package:timelay_health/features/admin/employees/data/datasources/employee_list_remote_datasource.dart';
+import 'package:timelay_health/features/admin/location_management/data/datasources/location_remote_datasource.dart';
+import 'package:timelay_health/features/admin/payroll/data/datasources/bulk_payroll_remote_datasource.dart';
 import 'package:timelay_health/features/admin/shift/data/datasources/admin_shift_remote_datasource.dart';
 import 'package:timelay_health/features/admin/shift/domain/repositories/admin_shift_repository.dart';
 import 'package:timelay_health/features/admin/shift/presentation/models/admin_shift_model.dart';
+import 'package:timelay_health/features/roster/data/datasources/roster_remote_datasource.dart';
+
+class MonthWeekOffSnapshot {
+  const MonthWeekOffSnapshot({
+    this.weekOffDatesByEmp = const {},
+    this.weekOffDaysByEmp = const {},
+    this.employeesById = const {},
+  });
+
+  final Map<String, List<String>> weekOffDatesByEmp;
+  final Map<String, String> weekOffDaysByEmp;
+  final Map<String, Map<String, dynamic>> employeesById;
+}
 
 class AdminShiftRepositoryImpl implements AdminShiftRepository {
   AdminShiftRepositoryImpl({
     AdminShiftRemoteDataSource? remote,
     EmployeeListRemoteDataSource? employeeRemote,
+    LocationRemoteDataSource? locationRemote,
+    BulkPayrollRemoteDataSource? bulkPayrollRemote,
+    RosterRemoteDataSource? rosterRemote,
   })  : _remote = remote ?? AdminShiftRemoteDataSource(),
-        _employeeRemote = employeeRemote ?? EmployeeListRemoteDataSource();
+        _employeeRemote = employeeRemote ?? EmployeeListRemoteDataSource(),
+        _locationRemote = locationRemote ?? LocationRemoteDataSource(),
+        _bulkPayrollRemote = bulkPayrollRemote ?? BulkPayrollRemoteDataSource(),
+        _rosterRemote = rosterRemote ?? RosterRemoteDataSource();
 
   final AdminShiftRemoteDataSource _remote;
   final EmployeeListRemoteDataSource _employeeRemote;
+  final LocationRemoteDataSource _locationRemote;
+  final BulkPayrollRemoteDataSource _bulkPayrollRemote;
+  final RosterRemoteDataSource _rosterRemote;
+
+  static String monthKeyFor(DateTime month) =>
+      '${month.year}-${month.month.toString().padLeft(2, '0')}';
 
   Future<Map<String, Map<String, dynamic>>> _getEmployeeMap() async {
     try {
       final list = await _employeeRemote.getEmployees();
       final map = <String, Map<String, dynamic>>{};
       for (final e in list) {
-        final id =
+        final empId =
             (e['employeeId'] ?? e['id'] ?? '').toString().trim().toLowerCase();
-        if (id.isNotEmpty) {
-          map[id] = e;
-        }
+        final docId = (e['_id'] ?? '').toString().trim().toLowerCase();
+        if (empId.isNotEmpty) map[empId] = e;
+        if (docId.isNotEmpty) map.putIfAbsent(docId, () => e);
       }
       return map;
     } catch (_) {
@@ -30,10 +57,256 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
     }
   }
 
+  Future<List<String>> _getLocationNames() async {
+    try {
+      final locations = await _locationRemote.getAllLocations();
+      return locations
+          .where((l) => l.isActive && l.name.trim().isNotEmpty)
+          .map((l) => l.name.trim())
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<MonthWeekOffSnapshot> _fetchBulkPayrollWeekOffs(
+    DateTime month,
+  ) async {
+    try {
+      final decoded = await _bulkPayrollRemote
+          .getBulkPayroll(month: monthKeyFor(month))
+          .timeout(const Duration(seconds: 6));
+      final data = decoded['data'] is Map
+          ? Map<String, dynamic>.from(decoded['data'] as Map)
+          : const <String, dynamic>{};
+
+      final datesByEmp = <String, List<String>>{};
+      final rawWeekOffMap = data['weekOffDatesMap'] ?? decoded['weekOffDatesMap'];
+      if (rawWeekOffMap is Map) {
+        rawWeekOffMap.forEach((key, value) {
+          final id = key.toString().trim().toLowerCase();
+          if (id.isEmpty || value is! List) return;
+          final list = value
+              .map((e) => e?.toString().trim() ?? '')
+              .where((e) => e.isNotEmpty)
+              .toList();
+          if (list.isNotEmpty) {
+            datesByEmp[id] = list;
+          }
+        });
+      }
+
+      final empById = <String, Map<String, dynamic>>{};
+      final daysByEmp = <String, String>{};
+      final rawEmployees = data['employees'];
+      if (rawEmployees is List) {
+        for (final item in rawEmployees.whereType<Map>()) {
+          final emp = Map<String, dynamic>.from(item);
+          final empId =
+              (emp['employeeId'] ?? emp['id'] ?? '').toString().trim().toLowerCase();
+          if (empId.isEmpty) continue;
+          empById[empId] = emp;
+          final rawOff = emp['weekOffDay'] ??
+              emp['weekOffDays'] ??
+              emp['weekOff'] ??
+              emp['weeklyOff'];
+          final offStr = rawOff is List
+              ? rawOff
+                  .map((e) => e?.toString().trim() ?? '')
+                  .where((e) => e.isNotEmpty)
+                  .join(', ')
+              : (rawOff ?? '').toString().trim();
+          if (offStr.isNotEmpty) {
+            daysByEmp[empId] = offStr;
+          }
+        }
+      }
+
+      final rawRecords = decoded['records'];
+      if (rawRecords is List) {
+        for (final r in rawRecords.whereType<Map>()) {
+          final recEmp = r['employee'];
+          final empId = (r['employeeId'] ??
+                  (recEmp is Map ? recEmp['employeeId'] : null) ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (empId.isEmpty) continue;
+          if (recEmp is Map) {
+            empById.putIfAbsent(empId, () => Map<String, dynamic>.from(recEmp));
+          }
+        }
+      }
+
+      return MonthWeekOffSnapshot(
+        weekOffDatesByEmp: datesByEmp,
+        weekOffDaysByEmp: daysByEmp,
+        employeesById: empById,
+      );
+    } catch (_) {
+      return const MonthWeekOffSnapshot();
+    }
+  }
+
+  /// Fetches `/api/shifts/my-week-off` for [employeeIds] that still lack
+  /// week-off data in [month]. Safe against per-employee errors or timeouts.
+  Future<MonthWeekOffSnapshot> fetchEmployeeWeekOffs({
+    required List<String> employeeIds,
+    required DateTime month,
+  }) async {
+    if (employeeIds.isEmpty) return const MonthWeekOffSnapshot();
+    final key = monthKeyFor(month);
+    final datesByEmp = <String, List<String>>{};
+    final daysByEmp = <String, String>{};
+
+    await Future.wait(
+      employeeIds.map((empId) async {
+        final trimmed = empId.trim();
+        if (trimmed.isEmpty) return;
+        try {
+          final model = await _rosterRemote
+              .getMyWeekOff(employeeId: trimmed, month: key)
+              .timeout(const Duration(seconds: 6));
+          final lower = trimmed.toLowerCase();
+          if (model.weekOffDates.isNotEmpty) {
+            datesByEmp[lower] = model.weekOffDates;
+          }
+          if (model.weekOffDays.isNotEmpty) {
+            daysByEmp[lower] = model.weekOffDays.join(', ');
+          }
+        } catch (_) {}
+      }),
+    );
+
+    return MonthWeekOffSnapshot(
+      weekOffDatesByEmp: datesByEmp,
+      weekOffDaysByEmp: daysByEmp,
+    );
+  }
+
+  Future<MonthWeekOffSnapshot> fetchMonthWeekOffSnapshot(
+    DateTime month, {
+    List<String> fallbackEmployeeIds = const [],
+  }) async {
+    final bulk = await _fetchBulkPayrollWeekOffs(month);
+    if (fallbackEmployeeIds.isEmpty) return bulk;
+
+    final missing = fallbackEmployeeIds
+        .where((id) {
+          final lower = id.trim().toLowerCase();
+          if (lower.isEmpty) return false;
+          final hasDates = (bulk.weekOffDatesByEmp[lower] ?? const []).isNotEmpty;
+          final hasDay = (bulk.weekOffDaysByEmp[lower] ?? '').isNotEmpty;
+          return !hasDates && !hasDay;
+        })
+        .take(10)
+        .toList();
+    if (missing.isEmpty) return bulk;
+
+    final perEmp = await fetchEmployeeWeekOffs(
+      employeeIds: missing,
+      month: month,
+    );
+    return MonthWeekOffSnapshot(
+      weekOffDatesByEmp: {...bulk.weekOffDatesByEmp, ...perEmp.weekOffDatesByEmp},
+      weekOffDaysByEmp: {...bulk.weekOffDaysByEmp, ...perEmp.weekOffDaysByEmp},
+      employeesById: bulk.employeesById,
+    );
+  }
+
   @override
-  Future<AdminShiftUi> getAssignments() async {
-    final raw = await _remote.getAssignments();
-    final empMap = await _getEmployeeMap();
-    return AdminShiftUi.fromJson(raw, employeeMap: empMap);
+  Future<AdminShiftUi> getAssignments({DateTime? targetMonth}) async {
+    final activeMonth = targetMonth ?? DateTime.now();
+    final monthKey = monthKeyFor(activeMonth);
+    final results = await Future.wait([
+      _remote.getAssignments(),
+      _getEmployeeMap(),
+      _getLocationNames(),
+      _fetchBulkPayrollWeekOffs(activeMonth),
+    ]);
+    final raw = results[0] as Map<String, dynamic>;
+    final empMap = Map<String, Map<String, dynamic>>.from(
+      results[1] as Map<String, Map<String, dynamic>>,
+    );
+    final locations = results[2] as List<String>;
+    final bulk = results[3] as MonthWeekOffSnapshot;
+
+    for (final entry in bulk.employeesById.entries) {
+      final prev = empMap[entry.key];
+      if (prev == null) {
+        empMap[entry.key] = entry.value;
+      } else {
+        final merged = Map<String, dynamic>.from(entry.value);
+        prev.forEach((k, v) {
+          if (v != null && v.toString().trim().isNotEmpty) {
+            merged[k] = v;
+          }
+        });
+        empMap[entry.key] = merged;
+      }
+    }
+
+    var datesByEmp = Map<String, List<String>>.from(bulk.weekOffDatesByEmp);
+    var daysByEmp = Map<String, String>.from(bulk.weekOffDaysByEmp);
+
+    var ui = AdminShiftUi.fromJson(
+      raw,
+      employeeMap: empMap,
+      extraLocations: locations,
+      weekOffDatesByMonth: {monthKey: datesByEmp},
+      weekOffDaysByEmployee: daysByEmp,
+      targetMonth: activeMonth,
+    );
+
+    // If bulk-payroll missed week-offs for the first visible batch of staff,
+    // fetch `/api/shifts/my-week-off` for up to the first 10 missing records
+    // immediately so Roster & Calendar cards show W/O without delay.
+    final missingFirstPage = ui.records
+        .where(
+          (r) =>
+              r.employeeId.trim().isNotEmpty &&
+              r.weekOffDay.isEmpty &&
+              r.weekOffMonthDays.isEmpty,
+        )
+        .map((r) => r.employeeId)
+        .take(10)
+        .toList();
+
+    if (missingFirstPage.isNotEmpty) {
+      final firstPageOffs = await fetchEmployeeWeekOffs(
+        employeeIds: missingFirstPage,
+        month: activeMonth,
+      );
+      if (firstPageOffs.weekOffDatesByEmp.isNotEmpty ||
+          firstPageOffs.weekOffDaysByEmp.isNotEmpty) {
+        datesByEmp = {...datesByEmp, ...firstPageOffs.weekOffDatesByEmp};
+        daysByEmp = {...daysByEmp, ...firstPageOffs.weekOffDaysByEmp};
+        ui = AdminShiftUi.fromJson(
+          raw,
+          employeeMap: empMap,
+          extraLocations: locations,
+          weekOffDatesByMonth: {monthKey: datesByEmp},
+          weekOffDaysByEmployee: daysByEmp,
+          targetMonth: activeMonth,
+        );
+      }
+    }
+
+    // Cache derived weekOffDay strings back into weekOffDaysByEmployee so
+    // period switches immediately retain known week-off patterns.
+    final enrichedDaysByEmp = Map<String, String>.from(daysByEmp);
+    for (final rec in ui.records) {
+      final lower = rec.employeeId.trim().toLowerCase();
+      if (lower.isNotEmpty &&
+          rec.weekOffDay.isNotEmpty &&
+          (enrichedDaysByEmp[lower] ?? '').isEmpty) {
+        enrichedDaysByEmp[lower] = rec.weekOffDay;
+      }
+    }
+
+    return ui.copyWith(weekOffDaysByEmployee: enrichedDaysByEmp).resolveForPeriod(
+          targetMonth: activeMonth,
+        );
   }
 }

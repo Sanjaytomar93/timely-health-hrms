@@ -1549,3 +1549,307 @@ class _DrawerMenuBone extends StatelessWidget {
     );
   }
 }
+
+class EmployeeListShimmer extends StatelessWidget {
+  const EmployeeListShimmer({super.key, this.cardCount = 5});
+
+  final int cardCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: PortalColors.border),
+            ),
+            child: const Shimmer(
+              baseColor: Color(0xFFE4E1EF),
+              highlightColor: Color(0xFFF8F7FC),
+              child: Row(
+                children: [
+                  ShimmerBox(width: 32, height: 32, radius: 9),
+                  SizedBox(width: 10),
+                  Expanded(child: ShimmerBox(height: 12, radius: 5)),
+                  SizedBox(width: 40),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Expanded(child: _EmployeeFilterBone()),
+              SizedBox(width: 10),
+              Expanded(child: _EmployeeFilterBone()),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const _EmployeeHeroStatBone(),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Expanded(child: _EmployeeStatCardBone()),
+              SizedBox(width: 8),
+              Expanded(child: _EmployeeStatCardBone()),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Row(
+            children: [
+              Expanded(child: _EmployeeStatCardBone()),
+              SizedBox(width: 8),
+              Expanded(child: _EmployeeStatCardBone()),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Shimmer(
+            baseColor: Color(0xFFE4E1EF),
+            highlightColor: Color(0xFFF8F7FC),
+            child: ShimmerBox(width: 126, height: 11, radius: 4),
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < cardCount; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            const _EmployeeRecordBone(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _EmployeeFilterBone extends StatelessWidget {
+  const _EmployeeFilterBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PortalColors.border),
+      ),
+      child: const Shimmer(
+        baseColor: Color(0xFFE4E1EF),
+        highlightColor: Color(0xFFF8F7FC),
+        child: Row(
+          children: [
+            ShimmerBox(width: 32, height: 32, radius: 10),
+            SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 56, height: 8, radius: 3),
+                  SizedBox(height: 5),
+                  ShimmerBox(width: 36, height: 11, radius: 4),
+                ],
+              ),
+            ),
+            ShimmerBox(width: 22, height: 22, radius: 7),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmployeeHeroStatBone extends StatelessWidget {
+  const _EmployeeHeroStatBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF1E1B4B),
+            Color(0xFF2E1065),
+            Color(0xFF312E81),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E1B4B).withValues(alpha: 0.25),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Shimmer(
+        baseColor: Colors.white.withValues(alpha: 0.16),
+        highlightColor: Colors.white.withValues(alpha: 0.34),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 112, height: 11, radius: 4),
+                  SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      ShimmerBox(width: 54, height: 30, radius: 7),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: ShimmerBox(width: 108, height: 12, radius: 4),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: 12),
+            ShimmerBox(width: 48, height: 48, radius: 14),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmployeeStatCardBone extends StatelessWidget {
+  const _EmployeeStatCardBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PortalColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: PortalColors.brand.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: const Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3.5,
+            child: ColoredBox(color: Color(0xFFD8D4E8)),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(11, 10, 10, 10),
+            child: Shimmer(
+              baseColor: Color(0xFFE4E1EF),
+              highlightColor: Color(0xFFF8F7FC),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ShimmerBox(width: 26, height: 26, radius: 8),
+                      SizedBox(width: 7),
+                      Expanded(child: ShimmerBox(height: 10, radius: 4)),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  Padding(
+                    padding: EdgeInsets.only(left: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        ShimmerBox(width: 30, height: 19, radius: 5),
+                        SizedBox(width: 6),
+                        Expanded(child: ShimmerBox(height: 10, radius: 4)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmployeeRecordBone extends StatelessWidget {
+  const _EmployeeRecordBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PortalColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: const Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 4,
+            child: ColoredBox(color: Color(0xFFD8D4E8)),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 12, 11),
+            child: Shimmer(
+              baseColor: Color(0xFFE4E1EF),
+              highlightColor: Color(0xFFF8F7FC),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ShimmerBox(width: 44, height: 44, radius: 14),
+                      SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ShimmerBox(width: 132, height: 13, radius: 5),
+                            SizedBox(height: 5),
+                            ShimmerBox(width: 96, height: 10, radius: 4),
+                            SizedBox(height: 7),
+                            ShimmerBox(width: 64, height: 16, radius: 6),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 12),
+                  ShimmerBox(width: double.infinity, height: 9, radius: 4),
+                  SizedBox(height: 6),
+                  ShimmerBox(width: 180, height: 9, radius: 4),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

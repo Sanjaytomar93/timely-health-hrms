@@ -3,20 +3,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
-import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
+import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
+import 'package:timelay_health/features/admin/shift/domain/repositories/admin_shift_repository.dart';
 import 'package:timelay_health/features/admin/shift/presentation/bloc/admin_shift_cubit.dart';
 import 'package:timelay_health/features/admin/shift/presentation/bloc/admin_shift_state.dart';
 import 'package:timelay_health/features/admin/shift/presentation/models/admin_shift_model.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_action_sheets.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_calendar_and_distribution.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_header_and_kpis.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_overview_card.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_quick_assignment_card.dart';
+import 'package:timelay_health/features/admin/shift/presentation/widgets/shift_roster_card.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/employee_bottom_nav.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/home_side_drawer.dart';
 import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 
 class AdminShiftManagementScreen extends StatefulWidget {
-  const AdminShiftManagementScreen({super.key});
+  const AdminShiftManagementScreen({super.key, this.repository});
+
+  final AdminShiftRepository? repository;
 
   @override
   State<AdminShiftManagementScreen> createState() =>
@@ -25,32 +34,127 @@ class AdminShiftManagementScreen extends StatefulWidget {
 
 class _AdminShiftManagementScreenState
     extends State<AdminShiftManagementScreen> {
+  static const int _pageSize = 10;
+
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey _quickAssignKey = GlobalKey();
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   late final AdminShiftCubit _cubit;
 
   String _deptFilter = 'All Departments';
   String _desigFilter = 'All Designations';
   String _shiftFilter = 'All Shifts';
+  bool _onlyUnassigned = false;
+
+  ShiftManagementTab _activeTab = ShiftManagementTab.schedule;
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _isMonthlyPeriod = true;
+  int _selectedWeek = 1;
+  bool _highlightQuickAssign = false;
+  int _visibleCount = _pageSize;
+  bool _isLoadingMore = false;
+
+  static const _fullMonths = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  static const _shortMonths = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
   @override
   void initState() {
     super.initState();
-    _cubit = AdminShiftCubit()..load();
+    _scrollController.addListener(_onScroll);
+    _cubit = AdminShiftCubit(repository: widget.repository)
+      ..load(
+        targetMonth: _selectedMonth,
+        targetWeek: _isMonthlyPeriod ? null : _selectedWeek,
+      );
   }
+
+  void _onScroll() {
+    if (_activeTab != ShiftManagementTab.schedule &&
+        _activeTab != ShiftManagementTab.calendar) {
+      return;
+    }
+    if (!_scrollController.hasClients || _isLoadingMore) return;
+    final pos = _scrollController.position;
+    if (pos.pixels < pos.maxScrollExtent - 220) return;
+    final total = _filteredRecords(_cubit.state.ui.records).length;
+    if (_visibleCount >= total) return;
+
+    setState(() => _isLoadingMore = true);
+    Future.delayed(const Duration(milliseconds: 220), () {
+      if (!mounted) return;
+      setState(() {
+        _visibleCount = (_visibleCount + _pageSize).clamp(0, total);
+        _isLoadingMore = false;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _searchCtrl.dispose();
+    _cubit.close();
+    super.dispose();
+  }
+
+  String get _periodLabel {
+    final mName = _fullMonths[_selectedMonth.month - 1];
+    if (_isMonthlyPeriod) {
+      return '$mName ${_selectedMonth.year}';
+    }
+    return '${_shortMonths[_selectedMonth.month - 1]} ${_selectedMonth.year} • W$_selectedWeek';
+  }
+
+  String get _shortPeriodLabel =>
+      '${_shortMonths[_selectedMonth.month - 1]} ${_selectedMonth.year}';
 
   List<AdminShiftEmployeeItem> _filteredRecords(
     List<AdminShiftEmployeeItem> all,
   ) {
     final query = _searchCtrl.text.trim().toLowerCase();
     return all.where((item) {
+      if (_onlyUnassigned && item.isAssigned) return false;
       if (query.isNotEmpty) {
         final matchesName = item.name.toLowerCase().contains(query);
         final matchesId = item.employeeId.toLowerCase().contains(query);
         final matchesDesig = item.designation.toLowerCase().contains(query);
+        final matchesDept = item.department.toLowerCase().contains(query);
         final matchesShift = item.shiftCode.toLowerCase().contains(query) ||
             item.shiftName.toLowerCase().contains(query);
-        if (!matchesName && !matchesId && !matchesDesig && !matchesShift) {
+        if (!matchesName &&
+            !matchesId &&
+            !matchesDesig &&
+            !matchesDept &&
+            !matchesShift) {
           return false;
         }
       }
@@ -61,7 +165,7 @@ class _AdminShiftManagementScreenState
           item.designation != _desigFilter) {
         return false;
       }
-      if (_shiftFilter != 'All Shifts' && item.shiftCode != _shiftFilter) {
+      if (_shiftFilter != 'All Shifts' && item.shiftName != _shiftFilter) {
         return false;
       }
       return true;
@@ -89,17 +193,125 @@ class _AdminShiftManagementScreenState
   List<String> _shifts(List<AdminShiftEmployeeItem> records) {
     final set = <String>{};
     for (final r in records) {
-      if (r.shiftCode.trim().isNotEmpty) set.add(r.shiftCode.trim());
+      if (r.shiftName.trim().isNotEmpty) set.add(r.shiftName.trim());
     }
     final list = set.toList()..sort();
     return ['All Shifts', ...list];
   }
 
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    _cubit.close();
-    super.dispose();
+  void _shiftPeriod(int delta) {
+    setState(() {
+      _visibleCount = _pageSize;
+      _isLoadingMore = false;
+      if (_isMonthlyPeriod) {
+        _selectedMonth = DateTime(
+          _selectedMonth.year,
+          _selectedMonth.month + delta,
+        );
+      } else {
+        var nextWeek = _selectedWeek + delta;
+        if (nextWeek < 1) {
+          _selectedMonth = DateTime(
+            _selectedMonth.year,
+            _selectedMonth.month - 1,
+          );
+          _selectedWeek = 5;
+        } else if (nextWeek > 5) {
+          _selectedMonth = DateTime(
+            _selectedMonth.year,
+            _selectedMonth.month + 1,
+          );
+          _selectedWeek = 1;
+        } else {
+          _selectedWeek = nextWeek;
+        }
+      }
+    });
+    _cubit.selectPeriod(
+      targetMonth: _selectedMonth,
+      targetWeek: _isMonthlyPeriod ? null : _selectedWeek,
+    );
+  }
+
+  Future<void> _scrollToQuickAssign() async {
+    final ctx = _quickAssignKey.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.1,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _highlightQuickAssign = true);
+    Future.delayed(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _highlightQuickAssign = false);
+    });
+  }
+
+  Future<void> _handleCreateShift() async {
+    final created = await showCreateShiftSheet(context);
+    if (created == null || !mounted) return;
+    _cubit.createShift(created);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Shift "${created.shiftName}" created'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _pickFilterOption({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<String> items,
+    required String selected,
+    required ValueChanged<String> onSelected,
+  }) async {
+    final picked = await showShiftSearchPickerSheet<String>(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      selectedValue: selected,
+      options: [
+        for (final item in items) ShiftPickerOption(value: item, title: item),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    onSelected(picked);
+  }
+
+  Future<void> _handleEditEmployee(
+    AdminShiftEmployeeItem item,
+    AdminShiftUi ui,
+  ) async {
+    final result = await showEditAssignmentSheet(
+      context: context,
+      item: item,
+      shifts: ui.availableShifts,
+      workAssignments: ui.workAssignments,
+    );
+    if (result == null || !mounted) return;
+    _cubit.updateAssignment(
+      id: item.id,
+      shiftName: result['shiftName'] as String,
+      shiftCode: result['shiftCode'] as String,
+      timeRange: result['timeRange'] as String,
+      isBrakeShift: result['isBrakeShift'] as bool,
+      workAssignment: result['workAssignment'] as String,
+      weekOffDay: result['weekOffDay'] as String,
+      isLive: result['isLive'] as bool,
+      periodLabel: _shortPeriodLabel,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Updated shift for ${item.name}'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -110,7 +322,7 @@ class _AdminShiftManagementScreenState
         key: _scaffoldKey,
         drawer: const HomeSideDrawer(),
         drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: PortalColors.background,
         body: PortalSafeArea(
           bottom: false,
           statusBarColor: PortalColors.brand,
@@ -135,6 +347,7 @@ class _AdminShiftManagementScreenState
                     final designations = _designations(ui.records);
                     final shifts = _shifts(ui.records);
                     final stats = ui.stats;
+                    final shown = list.take(_visibleCount).toList();
 
                     if (isLoading) {
                       return const AdminListShimmer(
@@ -212,165 +425,280 @@ class _AdminShiftManagementScreenState
 
                     return RefreshIndicator(
                       color: PortalColors.brand,
-                      onRefresh: () => _cubit.load(isRefresh: true),
+                      onRefresh: () {
+                        setState(() {
+                          _visibleCount = _pageSize;
+                          _isLoadingMore = false;
+                        });
+                        return _cubit.load(
+                          isRefresh: true,
+                          targetMonth: _selectedMonth,
+                          targetWeek: _isMonthlyPeriod ? null : _selectedWeek,
+                        );
+                      },
                       child: ListView(
+                        controller: _scrollController,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
                         children: [
-                          _SearchField(
+                          ShiftActionHeaderButtons(
+                            onAssignTap: _scrollToQuickAssign,
+                            onCreateTap: _handleCreateShift,
+                          ),
+                          const SizedBox(height: 10),
+                          ShiftSearchField(
                             controller: _searchCtrl,
-                            onChanged: (_) => setState(() {}),
+                            onChanged: (_) => setState(() {
+                              _visibleCount = _pageSize;
+                              _isLoadingMore = false;
+                            }),
+                          ),
+                          const SizedBox(height: 8),
+                          ShiftFilterPillsRow(
+                            deptLabel: _deptFilter,
+                            roleLabel: _desigFilter,
+                            shiftLabel: _shiftFilter,
+                            onDeptTap: () => _pickFilterOption(
+                              title: 'Department',
+                              subtitle: 'Filter staff by department',
+                              icon: Icons.apartment_rounded,
+                              items: departments,
+                              selected: _deptFilter,
+                              onSelected: (v) => setState(() {
+                                _deptFilter = v;
+                                _visibleCount = _pageSize;
+                                _isLoadingMore = false;
+                              }),
+                            ),
+                            onRoleTap: () => _pickFilterOption(
+                              title: 'Role / Designation',
+                              subtitle: 'Filter staff by role',
+                              icon: Icons.badge_outlined,
+                              items: designations,
+                              selected: _desigFilter,
+                              onSelected: (v) => setState(() {
+                                _desigFilter = v;
+                                _visibleCount = _pageSize;
+                                _isLoadingMore = false;
+                              }),
+                            ),
+                            onShiftTap: () => _pickFilterOption(
+                              title: 'Shift',
+                              subtitle: 'Filter staff by shift',
+                              icon: Icons.schedule_rounded,
+                              items: shifts,
+                              selected: _shiftFilter,
+                              onSelected: (v) => setState(() {
+                                _shiftFilter = v;
+                                _visibleCount = _pageSize;
+                                _isLoadingMore = false;
+                              }),
+                            ),
+                            onDeptClear: () => setState(() {
+                              _deptFilter = 'All Departments';
+                              _visibleCount = _pageSize;
+                              _isLoadingMore = false;
+                            }),
+                            onRoleClear: () => setState(() {
+                              _desigFilter = 'All Designations';
+                              _visibleCount = _pageSize;
+                              _isLoadingMore = false;
+                            }),
+                            onShiftClear: () => setState(() {
+                              _shiftFilter = 'All Shifts';
+                              _visibleCount = _pageSize;
+                              _isLoadingMore = false;
+                            }),
+                          ),
+                          const SizedBox(height: 11),
+                          ShiftKpiGrid(
+                            stats: stats,
+                            onTotalTap: () {
+                              if (_onlyUnassigned) {
+                                setState(() => _onlyUnassigned = false);
+                              }
+                            },
+                            onAssignedTap: () {
+                              if (_onlyUnassigned) {
+                                setState(() => _onlyUnassigned = false);
+                              }
+                            },
                           ),
                           const SizedBox(height: 12),
-                          _FilterRow(
-                            deptLabel: _deptFilter,
-                            desigLabel: _desigFilter,
-                            shiftLabel: _shiftFilter,
-                            departments: departments,
-                            designations: designations,
-                            shifts: shifts,
-                            onDeptSelected: (v) =>
-                                setState(() => _deptFilter = v),
-                            onDesigSelected: (v) =>
-                                setState(() => _desigFilter = v),
-                            onShiftSelected: (v) =>
-                                setState(() => _shiftFilter = v),
-                            onDeptClear: () =>
-                                setState(() => _deptFilter = 'All Departments'),
-                            onDesigClear: () => setState(
-                                () => _desigFilter = 'All Designations'),
-                            onShiftClear: () =>
-                                setState(() => _shiftFilter = 'All Shifts'),
+                          ShiftQuickAssignmentCard(
+                            key: _quickAssignKey,
+                            employees: ui.allEmployees,
+                            shifts: ui.availableShifts,
+                            workAssignments: ui.workAssignments,
+                            selectedMonth: _selectedMonth,
+                            highlighted: _highlightQuickAssign,
+                            onAssign: ({
+                              required String employeeId,
+                              required AdminShiftDefinition shift,
+                              required String periodLabel,
+                              required String workAssignment,
+                              required String weekOffDay,
+                            }) {
+                              _cubit.assignShift(
+                                employeeId: employeeId,
+                                shift: shift,
+                                periodLabel: periodLabel,
+                                workAssignment: workAssignment,
+                                weekOffDay: weekOffDay,
+                              );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Assigned ${shift.shiftName} to $employeeId',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            },
                           ),
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              Text(
-                                'OVERVIEW METRICS',
-                                style: portalText(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF64748B),
-                                  letterSpacing: 0.3,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 12),
+                          ShiftOverviewCard(records: ui.records),
+                          const SizedBox(height: 12),
+                          ShiftViewTabsAndPeriodBar(
+                            activeTab: _activeTab,
+                            onTabChanged: (t) => setState(() {
+                              _activeTab = t;
+                              _visibleCount = _pageSize;
+                              _isLoadingMore = false;
+                            }),
+                            periodLabel: _periodLabel,
+                            isMonthly: _isMonthlyPeriod,
+                            onModeChanged: (monthly) {
+                              setState(() => _isMonthlyPeriod = monthly);
+                              _cubit.selectPeriod(
+                                targetMonth: _selectedMonth,
+                                targetWeek: monthly ? null : _selectedWeek,
+                              );
+                            },
+                            onPrevPeriod: () => _shiftPeriod(-1),
+                            onNextPeriod: () => _shiftPeriod(1),
                           ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'TOTAL EMPLOYEES',
-                                  value: '${stats.totalEmployees}',
-                                  subtitle: 'Employees',
-                                  icon: Icons.groups_outlined,
-                                  iconColor: const Color(0xFF059669),
-                                  iconBg: const Color(0xFFECFDF5),
-                                ),
+                          const SizedBox(height: 12),
+                          if (_activeTab == ShiftManagementTab.schedule) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.groups_outlined,
+                                    size: 17,
+                                    color: PortalColors.brand,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      _onlyUnassigned
+                                          ? 'Unassigned Staff'
+                                          : 'Staff Roster',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: portalText(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: PortalColors.heading,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'ACTIVE SHIFTS',
-                                  value: '${stats.activeShifts}',
-                                  subtitle: 'Shifts Live',
-                                  icon: Icons.calendar_view_day_rounded,
-                                  iconColor: const Color(0xFF4F46E5),
-                                  iconBg: const Color(0xFFEEF2FF),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'ASSIGNED SHIFTS',
-                                  value: '${stats.assignedShifts}',
-                                  subtitle: 'Shift Slots',
-                                  icon: Icons.access_time_rounded,
-                                  iconColor: const Color(0xFF7C3AED),
-                                  iconBg: const Color(0xFFFAF5FF),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _MetricCard(
-                                  title: 'ON SHIFT TODAY',
-                                  value: '${stats.onShiftToday}',
-                                  valueSuffix:
-                                      ' / ${stats.totalEmployees}',
-                                  subtitle: 'Active Today',
-                                  subtitleColor: const Color(0xFF059669),
-                                  icon: Icons.verified_user_outlined,
-                                  iconColor: const Color(0xFFD97706),
-                                  iconBg: const Color(0xFFFEF3C7),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
+                            ),
+                            const SizedBox(height: 10),
+                            if (shown.isEmpty)
                               Container(
-                                width: 4,
-                                height: 16,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 30),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1E1B4B),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Shift Schedule',
-                                style: portalText(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: PortalColors.heading,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${list.length} Shown',
-                                  style: portalText(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF64748B),
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: PortalColors.border,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          if (list.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 40),
-                              child: Center(
+                                alignment: Alignment.center,
                                 child: Text(
                                   'No shift assignments found',
                                   style: portalText(
-                                    fontSize: 13,
+                                    fontSize: 12,
                                     color: PortalColors.muted,
                                   ),
                                 ),
-                              ),
-                            )
-                          else
-                            for (final item in list) ...[
-                              _ShiftEmployeeCard(item: item),
-                              const SizedBox(height: 12),
+                              )
+                            else ...[
+                              for (final item in shown) ...[
+                                ShiftRosterCard(
+                                  item: item,
+                                  onEditTap: () =>
+                                      _handleEditEmployee(item, ui),
+                                  onMoreTap: () =>
+                                      showEmployeeScheduleDetailSheet(
+                                    context: context,
+                                    item: item,
+                                    onEdit: () => _handleEditEmployee(item, ui),
+                                    onUnassign: () {
+                                      _cubit.unassignEmployee(item.id);
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Removed shift for ${item.name}',
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                              if (shown.length < list.length)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: PortalColors.brand,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
+                          ] else if (_activeTab ==
+                              ShiftManagementTab.calendar) ...[
+                            ShiftCalendarSection(
+                              month: _selectedMonth,
+                              records: shown,
+                              isMonthly: _isMonthlyPeriod,
+                              selectedWeek: _selectedWeek,
+                              hasMore: shown.length < list.length,
+                              onEmployeeTap: (item) =>
+                                  showEmployeeScheduleDetailSheet(
+                                context: context,
+                                item: item,
+                                onEdit: () => _handleEditEmployee(item, ui),
+                                onUnassign: () {
+                                  _cubit.unassignEmployee(item.id);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Removed shift for ${item.name}',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ] else ...[
+                            ShiftDistributionSection(records: list),
+                          ],
                         ],
                       ),
                     );
@@ -449,581 +777,6 @@ class _TopBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           const TopNotificationButton(),
-        ],
-      ),
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: PortalColors.border),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.search_rounded, size: 20, color: PortalColors.muted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              textAlign: TextAlign.start,
-              style: portalText(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: PortalColors.heading,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: 'Search employee, shift, designation...',
-                hintStyle: portalText(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: PortalColors.muted,
-                ),
-              ),
-            ),
-          ),
-          if (controller.text.isNotEmpty)
-            GestureDetector(
-              onTap: () {
-                controller.clear();
-                onChanged('');
-              },
-              behavior: HitTestBehavior.opaque,
-              child: const Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: PortalColors.muted,
-              ),
-            )
-          else
-            const Icon(
-              Icons.filter_alt_outlined,
-              size: 18,
-              color: PortalColors.muted,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterRow extends StatelessWidget {
-  const _FilterRow({
-    required this.deptLabel,
-    required this.desigLabel,
-    required this.shiftLabel,
-    required this.departments,
-    required this.designations,
-    required this.shifts,
-    required this.onDeptSelected,
-    required this.onDesigSelected,
-    required this.onShiftSelected,
-    required this.onDeptClear,
-    required this.onDesigClear,
-    required this.onShiftClear,
-  });
-
-  final String deptLabel;
-  final String desigLabel;
-  final String shiftLabel;
-  final List<String> departments;
-  final List<String> designations;
-  final List<String> shifts;
-  final ValueChanged<String> onDeptSelected;
-  final ValueChanged<String> onDesigSelected;
-  final ValueChanged<String> onShiftSelected;
-  final VoidCallback onDeptClear;
-  final VoidCallback onDesigClear;
-  final VoidCallback onShiftClear;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          flex: 4,
-          child: _FilterChipDropdown(
-            selected: deptLabel,
-            items: departments,
-            onSelected: onDeptSelected,
-            active: deptLabel != 'All Departments',
-            onClear: onDeptClear,
-            minWidth: 170,
-            maxWidth: 220,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          flex: 4,
-          child: _FilterChipDropdown(
-            selected: desigLabel,
-            items: designations,
-            onSelected: onDesigSelected,
-            active: desigLabel != 'All Designations',
-            onClear: onDesigClear,
-            minWidth: 200,
-            maxWidth: 260,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          flex: 3,
-          child: _FilterChipDropdown(
-            selected: shiftLabel,
-            items: shifts,
-            onSelected: onShiftSelected,
-            active: shiftLabel != 'All Shifts',
-            onClear: onShiftClear,
-            minWidth: 140,
-            maxWidth: 180,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FilterChipDropdown extends StatelessWidget {
-  const _FilterChipDropdown({
-    required this.selected,
-    required this.items,
-    required this.onSelected,
-    required this.active,
-    required this.onClear,
-    this.minWidth = 160,
-    this.maxWidth = 240,
-  });
-
-  final String selected;
-  final List<String> items;
-  final ValueChanged<String> onSelected;
-  final bool active;
-  final VoidCallback onClear;
-  final double minWidth;
-  final double maxWidth;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.only(left: 8, right: 6),
-      decoration: BoxDecoration(
-        color: active ? PortalColors.brandTint : Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: active
-              ? PortalColors.brand.withValues(alpha: 0.28)
-              : PortalColors.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Theme(
-              data: Theme.of(context).copyWith(
-                popupMenuTheme: PopupMenuThemeData(
-                  color: const Color(0xFF6B7280).withValues(alpha: 0.96),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  elevation: 12,
-                ),
-              ),
-              child: PopupMenuButton<String>(
-                tooltip: selected,
-                padding: EdgeInsets.zero,
-                offset: const Offset(0, 42),
-                constraints: BoxConstraints(
-                  maxHeight: 380,
-                  minWidth: minWidth,
-                  maxWidth: maxWidth,
-                ),
-                onSelected: onSelected,
-                itemBuilder: (ctx) {
-                  return items.map((item) {
-                    final isCurrent = item == selected;
-                    return PopupMenuItem<String>(
-                      value: item,
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isCurrent
-                              ? const Color(0xFF007AFF)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            if (isCurrent) ...[
-                              const Icon(
-                                Icons.check_rounded,
-                                size: 15,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                              child: Text(
-                                item,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: portalText(
-                                  fontSize: 12.5,
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList();
-                },
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        selected,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: active
-                              ? PortalColors.brand
-                              : PortalColors.heading,
-                        ),
-                      ),
-                    ),
-                    if (!active)
-                      const Icon(
-                        Icons.arrow_drop_down_rounded,
-                        size: 18,
-                        color: PortalColors.muted,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (active) ...[
-            const SizedBox(width: 2),
-            GestureDetector(
-              onTap: onClear,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  color: PortalColors.brand.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.close_rounded,
-                  size: 11,
-                  color: PortalColors.brand,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.title,
-    required this.value,
-    this.valueSuffix,
-    required this.subtitle,
-    this.subtitleColor,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-  });
-
-  final String title;
-  final String value;
-  final String? valueSuffix;
-  final String subtitle;
-  final Color? subtitleColor;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: PortalColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1.5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF64748B),
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ),
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 13, color: iconColor),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                style: portalText(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: PortalColors.heading,
-                  letterSpacing: -0.4,
-                ),
-              ),
-              if (valueSuffix != null) ...[
-                const SizedBox(width: 3),
-                Text(
-                  valueSuffix!,
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: PortalColors.muted,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: portalText(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: subtitleColor ?? PortalColors.muted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShiftEmployeeCard extends StatelessWidget {
-  const _ShiftEmployeeCard({required this.item});
-
-  final AdminShiftEmployeeItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1.5),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: item.avatarColor,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      item.initials,
-                      style: portalText(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.8),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: portalText(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: PortalColors.heading,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.designation,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: portalText(
-                        fontSize: 11,
-                        color: PortalColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: item.shiftBadgeBg,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  item.shiftCode,
-                  style: portalText(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: item.shiftBadgeText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFF1F5F9)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    item.shiftMessage,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: portalText(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF334155),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.access_time_rounded,
-                      size: 13,
-                      color: Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      item.timeRange,
-                      style: portalText(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF334155),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
