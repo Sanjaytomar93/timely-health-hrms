@@ -90,7 +90,13 @@ class OpSlotUi {
           : int.tryParse('${json['slotNumber']}') ?? 0,
       startTime: (json['startTime'] ?? '').toString(),
       endTime: (json['endTime'] ?? '').toString(),
-      doctorId: (json['doctorId'] ?? '').toString(),
+      doctorId: () {
+        final raw = json['doctorId'];
+        if (raw is Map) {
+          return (raw['_id'] ?? raw['id'] ?? '').toString();
+        }
+        return (raw ?? '').toString();
+      }(),
       doctorName: (json['doctorName'] ?? '').toString(),
       specialization: (json['doctorSpecialization'] ?? '').toString(),
       durationMins: json['duration'] is num

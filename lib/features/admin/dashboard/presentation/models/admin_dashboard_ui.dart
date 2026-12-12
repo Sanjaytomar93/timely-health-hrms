@@ -80,18 +80,53 @@ class AdminDeptItem {
     required this.name,
     required this.percent,
     required this.color,
+    this.employeeCount = 0,
+    this.presentDays = 0,
+    this.expectedWorkingDays = 0,
+    this.actualWorkingHours = 0,
+    this.expectedWorkingHours = 0,
+    this.lateComingDays = 0,
   });
 
   final String name;
   final double percent;
   final Color color;
+  final int employeeCount;
+  final int presentDays;
+  final int expectedWorkingDays;
+  final double actualWorkingHours;
+  final double expectedWorkingHours;
+  final int lateComingDays;
 }
 
 class AdminHolidayDot {
-  const AdminHolidayDot({required this.day, required this.color});
+  const AdminHolidayDot({
+    required this.day,
+    required this.color,
+    this.name,
+    this.type,
+    this.dateLabel,
+    this.isEvent = false,
+  });
 
   final int day;
   final Color color;
+  final String? name;
+  final String? type;
+  final String? dateLabel;
+  final bool isEvent;
+
+  String get title {
+    final v = name?.trim();
+    return (v == null || v.isEmpty) ? 'Holiday' : v;
+  }
+
+  String get category {
+    final v = type?.trim();
+    return (v == null || v.isEmpty) ? 'Holiday' : v;
+  }
+
+  String get rangeLabel => dateLabel?.trim() ?? '';
 }
 
 class AdminTrendPoint {
@@ -310,16 +345,53 @@ class AdminDashboardUi {
         final from = DateTime.tryParse(raw['fromDate']?.toString() ?? '');
         final to = DateTime.tryParse(raw['toDate']?.toString() ?? '') ?? from;
         if (from == null || to == null) continue;
+        final name = (raw['name'] ?? raw['title'] ?? '').toString().trim();
+        final type = (raw['type'] ?? 'Holiday').toString().trim();
+        final color = _holidayTypeColor(type);
+        final dateLabel = _holidayDateLabel(from, to);
         var cursor = DateTime(from.year, from.month, from.day);
         final end = DateTime(to.year, to.month, to.day);
         while (!cursor.isAfter(end)) {
           if (cursor.year == year && cursor.month == month) {
             holidayDots.add(
-              AdminHolidayDot(day: cursor.day, color: PortalColors.orange),
+              AdminHolidayDot(
+                day: cursor.day,
+                color: color,
+                name: name.isEmpty ? 'Holiday' : name,
+                type: type.isEmpty ? 'Holiday' : type,
+                dateLabel: dateLabel,
+              ),
             );
           }
           cursor = cursor.add(const Duration(days: 1));
         }
+      }
+    }
+
+    final events = data['events'];
+    if (events is List) {
+      for (final raw in events) {
+        if (raw is! Map) continue;
+        final date = DateTime.tryParse(
+              (raw['date'] ?? raw['fromDate'] ?? raw['eventDate'])?.toString() ??
+                  '',
+            ) ??
+            _parseDateOnly(
+              (raw['date'] ?? raw['fromDate'] ?? raw['eventDate'])?.toString(),
+            );
+        if (date == null || date.year != year || date.month != month) continue;
+        final name = (raw['name'] ?? raw['title'] ?? '').toString().trim();
+        final type = (raw['type'] ?? 'Event').toString().trim();
+        holidayDots.add(
+          AdminHolidayDot(
+            day: date.day,
+            color: const Color(0xFF2563EB),
+            name: name.isEmpty ? 'Event' : name,
+            type: type.isEmpty ? 'Event' : type,
+            dateLabel: _holidayDateLabel(date, date),
+            isEvent: true,
+          ),
+        );
       }
     }
 
@@ -361,18 +433,41 @@ class AdminDashboardUi {
     }
 
     final departments = <AdminDeptItem>[];
-    final deptRaw = data['departmentPerformance'];
+    final deptRaw = data['departmentPerformance'] ??
+        stats['departmentPerformance'] ??
+        data['departments'] ??
+        stats['departments'];
     if (deptRaw is List) {
       for (final raw in deptRaw) {
         if (raw is! Map) continue;
         final name = raw['name']?.toString().trim() ?? '';
         if (name.isEmpty) continue;
+        final employeeCount = _asInt(raw['employeeCount']);
+        final presentDays = _asInt(raw['presentDays'] ?? raw['presentCount']);
+        final expectedWorkingDays = _asInt(
+          raw['expectedWorkingDays'] ?? raw['employeeCount'],
+        );
+        final actualWorkingHours =
+            _asDouble(raw['actualWorkingHours']);
+        final expectedWorkingHours =
+            _asDouble(raw['expectedWorkingHours']);
+        final lateComingDays = _asInt(raw['lateComingDays']);
+        var percent = _asDouble(raw['rate'] ?? raw['percent']);
+        if (percent <= 0 && expectedWorkingDays > 0) {
+          percent = (presentDays / expectedWorkingDays) * 100;
+        }
         departments.add(
           AdminDeptItem(
             name: name,
-            percent: _asDouble(raw['rate']),
+            percent: percent,
             color: _parseColor(raw['color']?.toString()) ??
-                const Color(0xFFF59E0B),
+                const Color(0xFFF97316),
+            employeeCount: employeeCount,
+            presentDays: presentDays,
+            expectedWorkingDays: expectedWorkingDays,
+            actualWorkingHours: actualWorkingHours,
+            expectedWorkingHours: expectedWorkingHours,
+            lateComingDays: lateComingDays,
           ),
         );
       }
@@ -472,6 +567,49 @@ class AdminDashboardUi {
     final dt = DateTime.tryParse(raw.trim());
     if (dt == null) return null;
     return DateTime(dt.year, dt.month, dt.day);
+  }
+
+  static Color _holidayTypeColor(String type) {
+    switch (type.toLowerCase()) {
+      case 'national holiday':
+        return const Color(0xFF1FA971);
+      case 'festival':
+        return const Color(0xFFEE7D3D);
+      case 'company holiday':
+        return const Color(0xFF26204A);
+      case 'restricted':
+        return const Color(0xFFE0499B);
+      case 'observance':
+        return const Color(0xFF319DF0);
+      case 'event':
+      case 'birthday':
+      case 'anniversary':
+        return const Color(0xFF2563EB);
+      default:
+        return PortalColors.orange;
+    }
+  }
+
+  static String _holidayDateLabel(DateTime from, DateTime to) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    String fmt(DateTime d) => '${d.day} ${months[d.month - 1]}';
+    if (from.year == to.year && from.month == to.month && from.day == to.day) {
+      return '${fmt(from)} ${from.year}';
+    }
+    return '${fmt(from)} → ${fmt(to)} ${to.year}';
   }
 
   static int _countOnLeaveToday(dynamic leavesRaw, DateTime today) {

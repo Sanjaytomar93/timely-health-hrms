@@ -148,6 +148,11 @@ class OpCustomerBookingsResponse {
       final payRaw = '${json['paymentStatus'] ?? ''}'.toUpperCase();
       if (payRaw.contains('PARTIAL')) {
         partial++;
+      } else if (payRaw.contains('UNPAID') ||
+          payRaw.contains('PENDING') ||
+          payRaw == 'DUE' ||
+          payRaw.isEmpty) {
+        pending++;
       } else if (payRaw.contains('PAID')) {
         paid++;
       } else {

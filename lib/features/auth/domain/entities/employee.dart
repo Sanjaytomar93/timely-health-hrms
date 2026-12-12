@@ -261,10 +261,28 @@ class Employee {
 
   bool get isActive => (status ?? 'active').toLowerCase() == 'active';
 
+  static const Map<String, List<String>> _permissionAliases = {
+    'op_appointment_slots_view': ['op_slots_manage'],
+    'op_retail_pharmacy_view': [
+      'retail_pharmacy_view',
+      'final_retail_pharmacy_summary_view',
+    ],
+    'op_cash_reconciliation_view': [
+      'cash_reconciliation_view',
+      'op_cash_recon_view',
+      'final_retail_pharmacy_summary_view',
+    ],
+  };
+
   bool hasPermission(String key) {
     final target = key.trim().toLowerCase();
     if (target.isEmpty) return false;
-    return permissions.any((p) => p.trim().toLowerCase() == target);
+    bool matches(String want) =>
+        permissions.any((p) => p.trim().toLowerCase() == want);
+    if (matches(target)) return true;
+    final aliases = _permissionAliases[target];
+    if (aliases == null) return false;
+    return aliases.any(matches);
   }
 
   bool hasAnyPermission(Iterable<String> keys) =>

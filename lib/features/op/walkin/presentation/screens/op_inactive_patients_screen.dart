@@ -5,6 +5,7 @@ import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_back_button.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/features/admin/shared/widgets/portal_filter_pickers.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/home_side_drawer.dart';
 import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
@@ -12,6 +13,7 @@ import 'package:timelay_health/features/dashboard/presentation/widgets/employee_
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_inactive_patient_ui.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 class OpInactivePatientsScreen extends StatefulWidget {
   const OpInactivePatientsScreen({super.key, this.onMenuTap});
@@ -28,8 +30,8 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
   final TextEditingController _searchController = TextEditingController();
   final OpWalkinRemoteDataSource _dataSource = OpWalkinRemoteDataSource();
 
-  late List<OpInactivePatientUi> _allPatients;
-  bool _isLoading = false;
+  List<OpInactivePatientUi> _allPatients = const [];
+  bool _isLoading = true;
   String? _errorMessage;
   String _searchQuery = '';
   DateTime? _selectedDate;
@@ -47,7 +49,6 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
   @override
   void initState() {
     super.initState();
-    _allPatients = List.of(OpInactivePatientUi.demoPatients);
     _searchController.addListener(() {
       setState(() {
         _searchQuery = _searchController.text.trim();
@@ -57,12 +58,10 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
   }
 
   Future<void> _fetchInactiveBookings({bool isRefresh = false}) async {
-    if (!isRefresh) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
-    }
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
       final list = await _dataSource.getInactiveBookings();
       if (mounted) {
@@ -162,13 +161,13 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
     return '$rest$buffer,$last3';
   }
 
-  void _activatePatient(OpInactivePatientUi patient) {
-    showDialog<void>(
+  Future<void> _activatePatient(OpInactivePatientUi patient) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          'Activate Patient',
+          'Activate Customer',
           style: portalText(
             fontSize: 16,
             fontWeight: FontWeight.w800,
@@ -184,7 +183,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Cancel',
               style: portalText(
@@ -202,29 +201,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              setState(() {
-                _allPatients.removeWhere((p) => p.id == patient.id);
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '${patient.name} has been re-activated successfully',
-                    style: portalText(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                  backgroundColor: _activateGreen,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              );
-            },
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
               'Activate',
               style: portalText(
@@ -237,6 +214,64 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
         ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    if (patient.id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Missing booking id',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    try {
+      await _dataSource.toggleActive(bookingId: patient.id, isActive: true);
+      if (!mounted) return;
+      setState(() {
+        _allPatients.removeWhere((p) => p.id == patient.id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${patient.name} has been re-activated successfully',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: _activateGreen,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _viewPatientDetails(OpInactivePatientUi patient) {
@@ -402,30 +437,270 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
     );
   }
 
-  void _pickDate() async {
+  Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    var temp = _selectedDate ?? now;
+    final picked = await showModalBottomSheet<DateTime>(
       context: context,
-      initialDate: _selectedDate ?? now,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _brandDark,
-              onPrimary: Colors.white,
-              onSurface: Color(0xFF0F172A),
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 14, 6, 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: OpColors.primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 18,
+                          color: OpColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Select Date',
+                              style: portalText(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                            Text(
+                              'Filter inactive customers by date',
+                              style: portalText(
+                                fontSize: 12,
+                                color: const Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0xFFF1F5F9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: () => Navigator.of(ctx).pop(),
+                          customBorder: const CircleBorder(),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                Theme(
+                  data: Theme.of(ctx).copyWith(
+                    colorScheme: const ColorScheme.light(
+                      primary: _brandDark,
+                      onPrimary: Colors.white,
+                      onSurface: Color(0xFF0F172A),
+                    ),
+                  ),
+                  child: CalendarDatePicker(
+                    initialDate: temp,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2030),
+                    onDateChanged: (d) => temp = d,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _brandDark,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(temp),
+                      child: Text(
+                        'Apply',
+                        style: portalText(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          child: child!,
         );
       },
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
+      setState(() => _selectedDate = picked);
+    }
+  }
+
+  Future<void> _pickFilterOption({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<String> options,
+    required String selected,
+    required ValueChanged<String> onPicked,
+  }) async {
+    final picked = await PortalFilterPickers.showOptions(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      items: options,
+      selected: selected,
+    );
+    if (picked != null && mounted) onPicked(picked);
+  }
+
+  Future<void> _deletePatient(OpInactivePatientUi patient) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Delete Customer',
+          style: portalText(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+        content: Text(
+          'Delete ${patient.name} from inactive list? This cannot be undone.',
+          style: portalText(fontSize: 13, color: const Color(0xFF475569)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: portalText(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              'Delete',
+              style: portalText(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (patient.id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Missing booking id',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    try {
+      await _dataSource.deleteBooking(bookingId: patient.id);
+      if (!mounted) return;
       setState(() {
-        _selectedDate = picked;
+        _allPatients.removeWhere((p) => p.id == patient.id);
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${patient.name} deleted',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -439,7 +714,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
       ),
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: const Color(0xFFF6F8FC),
         drawer: const HomeSideDrawer(),
         drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
         body: PortalSafeArea(
@@ -448,12 +723,6 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
           child: Column(
             children: [
               _buildTopBar(),
-              if (_isLoading)
-                const LinearProgressIndicator(
-                  minHeight: 2.5,
-                  color: _brandNavy,
-                  backgroundColor: Color(0xFFE2E8F0),
-                ),
               Expanded(
                 child: RefreshIndicator(
                   color: _brandNavy,
@@ -477,20 +746,24 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                             _buildStatsRow(),
                             const SizedBox(height: 14),
                             _buildSearchRow(),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
                             _buildFilterChipsRow(),
                             const SizedBox(height: 14),
                             _buildSectionHeader(),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
                           ],
                         ),
                       ),
-                      if (filtered.isEmpty)
+                      if (_isLoading)
+                        const SliverToBoxAdapter(
+                          child: OpCardListShimmer(),
+                        )
+                      else if (filtered.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: Center(
                             child: Padding(
-                              padding: const EdgeInsets.all(24),
+                              padding: const EdgeInsets.fromLTRB(14, 24, 14, 28),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -516,7 +789,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                         )
                       else
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
                           sliver: SliverList.separated(
                             itemCount: filtered.length,
                             separatorBuilder: (_, __) =>
@@ -525,6 +798,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                               patient: filtered[i],
                               onActivate: () => _activatePatient(filtered[i]),
                               onView: () => _viewPatientDetails(filtered[i]),
+                              onDelete: () => _deletePatient(filtered[i]),
                             ),
                           ),
                         ),
@@ -557,14 +831,14 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
       child: Row(
         children: [
           const PortalBackButton(),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Inactive Patients',
+                  'Inactive Customers',
                   style: portalText(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
@@ -574,7 +848,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  'Manage deactivated patient accounts',
+                  'Manage deactivated customer accounts',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -592,7 +866,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
 
   Widget _buildSegmentedTab() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      margin: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: const Color(0xFFE2E8F0),
@@ -613,7 +887,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  'Active Patients',
+                  'Active Customers',
                   style: portalText(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -642,7 +916,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Inactive Patients',
+                    'Inactive Customers',
                     style: portalText(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
@@ -753,10 +1027,10 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Container(
-        height: 40,
+        height: 44,
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -764,7 +1038,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
           children: [
             const Icon(
               Icons.search_rounded,
-              size: 18,
+              size: 16,
               color: Color(0xFF94A3B8),
             ),
             const SizedBox(width: 8),
@@ -852,14 +1126,20 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
               label: _selectedPayment,
               displayLabel: paymentDisplay,
               defaultLabel: 'All Payment',
-              options: const [
-                'All Payment',
-                'Paid',
-                'Due',
-                'Partial',
-                'Pending',
-              ],
-              onSelected: (val) => setState(() => _selectedPayment = val),
+              onTap: () => _pickFilterOption(
+                title: 'Payment Status',
+                subtitle: 'Filter by payment',
+                icon: Icons.payments_outlined,
+                options: const [
+                  'All Payment',
+                  'Paid',
+                  'Due',
+                  'Partial',
+                  'Pending',
+                ],
+                selected: _selectedPayment,
+                onPicked: (val) => setState(() => _selectedPayment = val),
+              ),
               onClear: () => setState(() => _selectedPayment = 'All Payment'),
             ),
           ),
@@ -869,8 +1149,14 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
               label: _selectedDoctor,
               displayLabel: doctorDisplay,
               defaultLabel: 'All Doctors',
-              options: _doctorOptions,
-              onSelected: (val) => setState(() => _selectedDoctor = val),
+              onTap: () => _pickFilterOption(
+                title: 'Doctor',
+                subtitle: 'Filter by doctor',
+                icon: Icons.medical_services_outlined,
+                options: _doctorOptions,
+                selected: _selectedDoctor,
+                onPicked: (val) => setState(() => _selectedDoctor = val),
+              ),
               onClear: () => setState(() => _selectedDoctor = 'All Doctors'),
             ),
           ),
@@ -880,8 +1166,14 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
               label: _selectedGender,
               displayLabel: genderDisplay,
               defaultLabel: 'All Genders',
-              options: const ['All Genders', 'Male', 'Female'],
-              onSelected: (val) => setState(() => _selectedGender = val),
+              onTap: () => _pickFilterOption(
+                title: 'Gender',
+                subtitle: 'Filter by gender',
+                icon: Icons.wc_rounded,
+                options: const ['All Genders', 'Male', 'Female'],
+                selected: _selectedGender,
+                onPicked: (val) => setState(() => _selectedGender = val),
+              ),
               onClear: () => setState(() => _selectedGender = 'All Genders'),
             ),
           ),
@@ -911,7 +1203,7 @@ class _OpInactivePatientsScreenState extends State<OpInactivePatientsScreen> {
           ),
           const SizedBox(width: 8),
           Text(
-            'Patient List',
+            'Customer List',
             style: portalText(
               fontSize: 13,
               fontWeight: FontWeight.w800,
@@ -1063,11 +1355,11 @@ class _DateFilterChip extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 5),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: hasDate ? const Color(0xFFF5F3FF) : Colors.white,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: hasDate ? OpColors.primary : const Color(0xFFE2E8F0),
             width: hasDate ? 1.3 : 1.0,
@@ -1125,16 +1417,14 @@ class _DropdownChip extends StatelessWidget {
   const _DropdownChip({
     required this.label,
     required this.displayLabel,
-    required this.options,
-    required this.onSelected,
+    required this.onTap,
     this.defaultLabel,
     this.onClear,
   });
 
   final String label;
   final String displayLabel;
-  final List<String> options;
-  final ValueChanged<String> onSelected;
+  final VoidCallback onTap;
   final String? defaultLabel;
   final VoidCallback? onClear;
 
@@ -1142,47 +1432,16 @@ class _DropdownChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final isFiltered = defaultLabel != null && label != defaultLabel;
 
-    return PopupMenuButton<String>(
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(),
-      onSelected: onSelected,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      itemBuilder: (ctx) => options.map((opt) {
-        final isSelected = opt == label;
-        return PopupMenuItem<String>(
-          value: opt,
-          height: 38,
-          child: Row(
-            children: [
-              Text(
-                opt,
-                style: portalText(
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected
-                      ? OpColors.primary
-                      : const Color(0xFF0F172A),
-                ),
-              ),
-              if (isSelected) ...[
-                const Spacer(),
-                const Icon(
-                  Icons.check_rounded,
-                  size: 15,
-                  color: OpColors.primary,
-                ),
-              ],
-            ],
-          ),
-        );
-      }).toList(),
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 5),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isFiltered ? const Color(0xFFF5F3FF) : Colors.white,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isFiltered ? OpColors.primary : const Color(0xFFE2E8F0),
             width: isFiltered ? 1.3 : 1.0,
@@ -1197,9 +1456,9 @@ class _DropdownChip extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: portalText(
-                  fontSize: 10.5,
+                  fontSize: 11.5,
                   fontWeight: isFiltered ? FontWeight.w700 : FontWeight.w600,
-                  color: isFiltered ? OpColors.primary : const Color(0xFF334155),
+                  color: isFiltered ? OpColors.primary : const Color(0xFF64748B),
                 ),
               ),
             ),
@@ -1220,7 +1479,7 @@ class _DropdownChip extends StatelessWidget {
             else
               Icon(
                 Icons.keyboard_arrow_down_rounded,
-                size: 14,
+                size: 16,
                 color: isFiltered ? OpColors.primary : const Color(0xFF64748B),
               ),
           ],
@@ -1235,11 +1494,13 @@ class _InactivePatientCard extends StatelessWidget {
     required this.patient,
     required this.onActivate,
     required this.onView,
+    required this.onDelete,
   });
 
   final OpInactivePatientUi patient;
   final VoidCallback onActivate;
   final VoidCallback onView;
+  final VoidCallback onDelete;
 
   static const Color _activateGreen = Color(0xFF10B981);
   static const Color _doctorPurple = Color(0xFF7C3AED);
@@ -1262,15 +1523,15 @@ class _InactivePatientCard extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: isFemale
@@ -1295,13 +1556,13 @@ class _InactivePatientCard extends StatelessWidget {
                 child: Text(
                   p.initial,
                   style: portalText(
-                    fontSize: 17,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1311,19 +1572,19 @@ class _InactivePatientCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 14.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: const Color(0xFF0F172A),
                         letterSpacing: -0.2,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
+                            horizontal: 6,
+                            vertical: 1,
                           ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF1F5F9),
@@ -1332,7 +1593,7 @@ class _InactivePatientCard extends StatelessWidget {
                           child: Text(
                             '${p.age} yrs • ${p.gender}',
                             style: portalText(
-                              fontSize: 10.5,
+                              fontSize: 10,
                               color: const Color(0xFF475569),
                               fontWeight: FontWeight.w600,
                             ),
@@ -1347,10 +1608,10 @@ class _InactivePatientCard extends StatelessWidget {
             ],
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(12),
@@ -1364,8 +1625,8 @@ class _InactivePatientCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Container(
-                            width: 26,
-                            height: 26,
+                            width: 24,
+                            height: 24,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: const Color(0xFFEFF6FF),
@@ -1377,7 +1638,7 @@ class _InactivePatientCard extends StatelessWidget {
                               color: Color(0xFF2563EB),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1385,19 +1646,18 @@ class _InactivePatientCard extends StatelessWidget {
                                 Text(
                                   'PHONE',
                                   style: portalText(
-                                    fontSize: 9,
+                                    fontSize: 8.5,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF94A3B8),
                                     letterSpacing: 0.3,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
                                 Text(
                                   p.phone,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: portalText(
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF0F172A),
                                   ),
@@ -1408,13 +1668,13 @@ class _InactivePatientCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Row(
                         children: [
                           Container(
-                            width: 26,
-                            height: 26,
+                            width: 24,
+                            height: 24,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: const Color(0xFFF5F3FF),
@@ -1422,11 +1682,11 @@ class _InactivePatientCard extends StatelessWidget {
                             ),
                             child: const Icon(
                               Icons.medical_services_rounded,
-                              size: 13,
+                              size: 12,
                               color: _doctorPurple,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1434,19 +1694,18 @@ class _InactivePatientCard extends StatelessWidget {
                                 Text(
                                   'DOCTOR',
                                   style: portalText(
-                                    fontSize: 9,
+                                    fontSize: 8.5,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF94A3B8),
                                     letterSpacing: 0.3,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
                                 Text(
                                   p.doctor,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: portalText(
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF0F172A),
                                   ),
@@ -1459,17 +1718,17 @@ class _InactivePatientCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     Expanded(
                       child: Row(
                         children: [
                           Container(
-                            width: 26,
-                            height: 26,
+                            width: 24,
+                            height: 24,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: const Color(0xFFF0FDF4),
@@ -1477,11 +1736,11 @@ class _InactivePatientCard extends StatelessWidget {
                             ),
                             child: const Icon(
                               Icons.calendar_today_rounded,
-                              size: 12,
+                              size: 11,
                               color: Color(0xFF059669),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1489,19 +1748,18 @@ class _InactivePatientCard extends StatelessWidget {
                                 Text(
                                   'LAST VISIT',
                                   style: portalText(
-                                    fontSize: 9,
+                                    fontSize: 8.5,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF94A3B8),
                                     letterSpacing: 0.3,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
                                 Text(
                                   p.lastVisitDate,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: portalText(
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF0F172A),
                                   ),
@@ -1512,13 +1770,13 @@ class _InactivePatientCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Row(
                         children: [
                           Container(
-                            width: 26,
-                            height: 26,
+                            width: 24,
+                            height: 24,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: const Color(0xFFFFF1F2),
@@ -1526,11 +1784,11 @@ class _InactivePatientCard extends StatelessWidget {
                             ),
                             child: const Icon(
                               Icons.history_rounded,
-                              size: 13,
+                              size: 12,
                               color: Color(0xFFE11D48),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1538,19 +1796,18 @@ class _InactivePatientCard extends StatelessWidget {
                                 Text(
                                   'DEACTIVATED',
                                   style: portalText(
-                                    fontSize: 9,
+                                    fontSize: 8.5,
                                     fontWeight: FontWeight.w700,
                                     color: const Color(0xFF94A3B8),
                                     letterSpacing: 0.3,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
                                 Text(
                                   p.deactivatedSince,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: portalText(
-                                    fontSize: 11,
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF64748B),
                                   ),
@@ -1567,111 +1824,92 @@ class _InactivePatientCard extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 6),
 
           Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 14,
-                    color: Color(0xFF94A3B8),
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    p.city,
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF94A3B8),
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: Color(0xFF94A3B8),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Text(
+                        p.city,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Material(
                 color: Colors.transparent,
                 child: InkWell(
                   onTap: onView,
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
-                    ),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.visibility_outlined,
-                          size: 14,
-                          color: Color(0xFF475569),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'View',
-                          style: portalText(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF475569),
-                          ),
-                        ),
-                      ],
+                    child: const Icon(
+                      Icons.visibility_outlined,
+                      size: 16,
+                      color: Color(0xFF475569),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: onActivate,
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  height: 26,
-                  padding: const EdgeInsets.only(left: 8, right: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: const Color(0xFFA7F3D0),
-                      width: 1.0,
-                    ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: 'Activate',
+                waitDuration: const Duration(milliseconds: 200),
+                child: Transform.scale(
+                  scale: 0.72,
+                  child: CupertinoSwitch(
+                    value: false,
+                    activeColor: _activateGreen,
+                    trackColor: const Color(0xFFEF4444),
+                    thumbColor: Colors.white,
+                    onChanged: (_) => onActivate(),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 5,
-                        height: 5,
-                        decoration: const BoxDecoration(
-                          color: _activateGreen,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Activate',
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF065F46),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Transform.scale(
-                        scale: 0.52,
-                        child: CupertinoSwitch(
-                          value: false,
-                          activeColor: _activateGreen,
-                          onChanged: (_) => onActivate(),
-                        ),
-                      ),
-                    ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onDelete,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 16,
+                      color: Color(0xFFDC2626),
+                    ),
                   ),
                 ),
               ),

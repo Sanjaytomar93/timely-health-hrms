@@ -19,6 +19,7 @@ class OpDoctorUi {
     required this.avatarColor,
     this.address = '',
     this.password = '',
+    this.validity,
   });
 
   final String id;
@@ -37,6 +38,7 @@ class OpDoctorUi {
   final Color avatarColor;
   final String address;
   final String password;
+  final String? validity;
 
   String get scheduleTime {
     if (startTime.isEmpty && endTime.isEmpty) return 'Not set';
@@ -59,6 +61,10 @@ class OpDoctorUi {
   String get feeLabel => '₹$fee';
   String get experienceLabel => '$experienceYrs yrs';
   String get statusLabel => active ? 'ACTIVE' : 'INACTIVE';
+  String get validityLabel {
+    final v = (validity ?? '').trim();
+    return v.isEmpty ? '—' : v;
+  }
 
   factory OpDoctorUi.fromJson(Map<String, dynamic> json) {
     final id = _str(json, '_id');
@@ -88,6 +94,7 @@ class OpDoctorUi {
       avatarColor: _avatarColor(id),
       address: _str(json, 'address'),
       password: _str(json, 'password'),
+      validity: _parseValidity(json),
     );
   }
 
@@ -106,6 +113,7 @@ class OpDoctorUi {
     String? joinedAt,
     String? address,
     String? password,
+    String? validity,
   }) {
     return OpDoctorUi(
       id: id,
@@ -124,6 +132,7 @@ class OpDoctorUi {
       avatarColor: avatarColor,
       address: address ?? this.address,
       password: password ?? this.password,
+      validity: validity ?? this.validity ?? '',
     );
   }
 
@@ -273,6 +282,28 @@ String _formatJoined(String raw) {
   final amPm = parsed.hour >= 12 ? 'pm' : 'am';
   return '${parsed.day.toString().padLeft(2, '0')} '
       '${months[parsed.month - 1]} ${parsed.year} $hour:$minute $amPm';
+}
+
+String _parseValidity(Map<String, dynamic> json) {
+  for (final key in const [
+    'validity',
+    'validityDate',
+    'validTill',
+    'validUntil',
+    'expiryDate',
+  ]) {
+    final raw = _str(json, key);
+    if (raw.isEmpty) continue;
+    final parsed = DateTime.tryParse(raw)?.toLocal();
+    if (parsed == null) return raw;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${parsed.day.toString().padLeft(2, '0')} '
+        '${months[parsed.month - 1]} ${parsed.year}';
+  }
+  return '';
 }
 
 Color _avatarColor(String id) {

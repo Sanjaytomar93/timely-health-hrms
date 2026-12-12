@@ -72,7 +72,7 @@ class OpPaymentQrUploadField extends StatelessWidget {
           children: [
             CustomPaint(
               foregroundPainter: !hasImage
-                  ? const _DashedRRectPainter(
+                  ? const OpDashedRRectPainter(
                       color: Color(0xFFCBD5E1),
                       radius: 12,
                     )
@@ -436,27 +436,40 @@ class _PaymentQrCropDialogState extends State<_PaymentQrCropDialog> {
   }
 }
 
-class _DashedRRectPainter extends CustomPainter {
-  const _DashedRRectPainter({required this.color, required this.radius});
+class OpDashedRRectPainter extends CustomPainter {
+  const OpDashedRRectPainter({
+    required this.color,
+    required this.radius,
+    this.strokeWidth = 1.4,
+    this.dash = 4.0,
+    this.gap = 3.0,
+  });
 
   final Color color;
   final double radius;
+  final double strokeWidth;
+  final double dash;
+  final double gap;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 1.4
+      ..strokeWidth = strokeWidth
       ..style = PaintingStyle.stroke;
+    final inset = strokeWidth / 2;
     final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0.7, 0.7, size.width - 1.4, size.height - 1.4),
+      Rect.fromLTWH(
+        inset,
+        inset,
+        (size.width - strokeWidth).clamp(0, double.infinity).toDouble(),
+        (size.height - strokeWidth).clamp(0, double.infinity).toDouble(),
+      ),
       Radius.circular(radius),
     );
     final path = Path()..addRRect(rrect);
     for (final metric in path.computeMetrics()) {
       var distance = 0.0;
-      const dash = 4.0;
-      const gap = 3.0;
       while (distance < metric.length) {
         final next = (distance + dash).clamp(0, metric.length).toDouble();
         canvas.drawPath(metric.extractPath(distance, next), paint);
@@ -466,8 +479,12 @@ class _DashedRRectPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) {
-    return oldDelegate.color != color || oldDelegate.radius != radius;
+  bool shouldRepaint(covariant OpDashedRRectPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.radius != radius ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.dash != dash ||
+        oldDelegate.gap != gap;
   }
 }
 

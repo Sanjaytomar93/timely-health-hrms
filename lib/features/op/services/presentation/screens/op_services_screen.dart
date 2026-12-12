@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/services/data/datasources/op_services_remote_datasource.dart';
 import 'package:timelay_health/features/op/services/presentation/models/op_services_ui.dart';
 import 'package:timelay_health/features/op/services/presentation/utils/op_services_export.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
-import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 
 class OpServicesScreen extends StatefulWidget {
   const OpServicesScreen({super.key, this.onMenuTap});
@@ -21,10 +22,9 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
   final _search = TextEditingController();
   final OpServicesRemoteDataSource _remote = OpServicesRemoteDataSource();
   List<OpServiceUi> _services = const [];
-  bool _isLoading = false;
+  bool _isLoading = true;
   int _requestId = 0;
   String _query = '';
-  String _sort = 'Default';
 
   @override
   void initState() {
@@ -40,28 +40,14 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
   }
 
   List<OpServiceUi> get _filtered {
-    var list = _services.where((s) {
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
+    if (_query.isEmpty) return _services;
+    final q = _query.toLowerCase();
+    return _services.where((s) {
       return s.name.toLowerCase().contains(q) ||
           s.price.toString().contains(q) ||
           s.description.toLowerCase().contains(q) ||
           s.category.toLowerCase().contains(q);
     }).toList();
-
-    switch (_sort) {
-      case 'Name A-Z':
-        list.sort((a, b) => a.name.compareTo(b.name));
-      case 'Name Z-A':
-        list.sort((a, b) => b.name.compareTo(a.name));
-      case 'Price Low-High':
-        list.sort((a, b) => a.price.compareTo(b.price));
-      case 'Price High-Low':
-        list.sort((a, b) => b.price.compareTo(a.price));
-      default:
-        break;
-    }
-    return list;
   }
 
   void _snack(String msg) {
@@ -92,7 +78,7 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
     }
   }
 
-  Future<void> _refresh() => _loadServices(showLoading: false);
+  Future<void> _refresh() => _loadServices(showLoading: true);
 
   Future<void> _exportServices() async {
     final rows = _filtered;
@@ -225,18 +211,12 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
-    final prices = _services.map((e) => e.price).toList();
-    final avg = prices.isEmpty
-        ? 0
-        : (prices.reduce((a, b) => a + b) / prices.length).round();
-    final min = prices.isEmpty ? 0 : prices.reduce((a, b) => a < b ? a : b);
-    final max = prices.isEmpty ? 0 : prices.reduce((a, b) => a > b ? a : b);
 
     return ColoredBox(
       color: OpColors.background,
       child: Column(
         children: [
-          OpTopBar(title: 'Service Management', onMenuTap: widget.onMenuTap),
+          _ServicesTopBar(onMenuTap: widget.onMenuTap),
           Expanded(
             child: RefreshIndicator(
               color: OpColors.primary,
@@ -254,30 +234,52 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
                         children: [
                           _HeroBanner(onAdd: () => _openForm()),
                           const SizedBox(height: 14),
-                          _SearchField(controller: _search),
-                          const SizedBox(height: 12),
-                          _ActionRow(
-                            sort: _sort,
-                            onSort: (v) => setState(() => _sort = v),
-                            onExport: _exportServices,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _SearchField(controller: _search),
+                              ),
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: 'Export',
+                                waitDuration: const Duration(milliseconds: 300),
+                                child: Material(
+                                  color: const Color(0xFF0F766E),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    onTap: _exportServices,
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: const SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: Icon(
+                                        Icons.file_download_outlined,
+                                        size: 20,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 14),
-                          _StatsGrid(
-                            total: _services.length,
-                            avg: avg,
-                            min: min,
-                            max: max,
-                            filtered: filtered.length,
-                          ),
+                          _StatsGrid(total: _services.length),
                           const SizedBox(height: 16),
                           Row(
                             children: [
                               Container(
-                                width: 4,
-                                height: 16,
+                                width: 28,
+                                height: 28,
+                                alignment: Alignment.center,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF26204A),
-                                  borderRadius: BorderRadius.circular(4),
+                                  color: OpColors.primaryTint,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.medical_services_outlined,
+                                  size: 15,
+                                  color: OpColors.primary,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -289,25 +291,6 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
                                   color: const Color(0xFF0F172A),
                                 ),
                               ),
-                              const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEEEDF0),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  '${filtered.length}',
-                                  style: portalText(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF26204A),
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -315,7 +298,7 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
                       ),
                     ),
                   ),
-                  if (_isLoading && _services.isEmpty)
+                  if (_isLoading)
                     const SliverPadding(
                       padding: EdgeInsets.fromLTRB(16, 0, 16, 32),
                       sliver: SliverToBoxAdapter(child: _ServicesShimmerList()),
@@ -372,15 +355,11 @@ class _HeroBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
+        color: const Color(0xFF26204A),
         borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          begin: Alignment(-0.8, -1),
-          end: Alignment(1, 1),
-          colors: OpColors.heroGradient,
-        ),
         boxShadow: [
           BoxShadow(
-            color: OpColors.primary.withValues(alpha: 0.22),
+            color: const Color(0xFF26204A).withValues(alpha: 0.22),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -526,157 +505,6 @@ class _SearchField extends StatelessWidget {
   }
 }
 
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.sort,
-    required this.onSort,
-    required this.onExport,
-  });
-
-  final String sort;
-  final ValueChanged<String> onSort;
-  final VoidCallback onExport;
-
-  static const _options = [
-    'Default',
-    'Name A-Z',
-    'Name Z-A',
-    'Price Low-High',
-    'Price High-Low',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            for (var i = 0; i < _options.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => onSort(_options[i]),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: sort == _options[i]
-                          ? const LinearGradient(
-                              colors: [Color(0xFF26204A), Color(0xFF3B335C)],
-                            )
-                          : null,
-                      color: sort == _options[i] ? null : Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: sort == _options[i]
-                            ? const Color(0xFF26204A)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                      boxShadow: sort == _options[i]
-                          ? const [
-                              BoxShadow(
-                                color: Color(0x3326204A),
-                                blurRadius: 6,
-                                offset: Offset(0, 2),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Text(
-                      _options[i] == 'Default'
-                          ? 'Default'
-                          : _options[i] == 'Name A-Z'
-                              ? 'A-Z'
-                              : _options[i] == 'Name Z-A'
-                                  ? 'Z-A'
-                                  : _options[i] == 'Price Low-High'
-                                      ? 'Low'
-                                      : 'High',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: sort == _options[i]
-                            ? Colors.white
-                            : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 10),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onExport,
-            borderRadius: BorderRadius.circular(12),
-            child: Ink(
-              width: double.infinity,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: const LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [Color(0xFF059669), Color(0xFF10B981)],
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33059669),
-                    blurRadius: 10,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.file_download_outlined,
-                      size: 15,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Export CSV',
-                    style: portalText(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 16,
-                    color: Colors.white.withValues(alpha: 0.9),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _ServicesShimmerList extends StatelessWidget {
   const _ServicesShimmerList();
@@ -684,8 +512,8 @@ class _ServicesShimmerList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Shimmer(
-      baseColor: Color(0xFFE8EAF0),
-      highlightColor: Color(0xFFF8F9FC),
+      baseColor: Color(0xFFD8DBE4),
+      highlightColor: Color(0xFFF4F5F8),
       child: Column(
         children: [
           _ServiceShimmerCard(),
@@ -749,172 +577,156 @@ class _ServiceShimmerCard extends StatelessWidget {
   }
 }
 
-class _StatsGrid extends StatelessWidget {
-  const _StatsGrid({
-    required this.total,
-    required this.avg,
-    required this.min,
-    required this.max,
-    required this.filtered,
-  });
-
-  final int total;
-  final int avg;
-  final int min;
-  final int max;
-  final int filtered;
+class _ServicesTopBar extends StatelessWidget {
+  const _ServicesTopBar({this.onMenuTap});
+  final VoidCallback? onMenuTap;
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final cardWidth = ((width - 36 - 16) / 3).clamp(100.0, 140.0);
-
-    final items = [
-      _StatCard(
-        width: cardWidth,
-        title: 'Total',
-        value: '$total',
-        subtitle: 'services',
-        valueColor: OpColors.heading,
-        icon: Icons.layers_rounded,
-        iconColor: OpColors.blue,
-        iconBg: OpColors.blueTint,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF26204A),
       ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Avg Fee',
-        value: '₹$avg',
-        subtitle: 'average',
-        valueColor: OpColors.green,
-        icon: Icons.currency_rupee_rounded,
-        iconColor: OpColors.green,
-        iconBg: OpColors.greenTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Min Fee',
-        value: '₹$min',
-        subtitle: 'lowest',
-        valueColor: OpColors.cyan,
-        icon: Icons.trending_down_rounded,
-        iconColor: OpColors.cyan,
-        iconBg: const Color(0xFFE0F7FA),
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Max Fee',
-        value: '₹$max',
-        subtitle: 'highest',
-        valueColor: OpColors.orange,
-        icon: Icons.trending_up_rounded,
-        iconColor: OpColors.orange,
-        iconBg: OpColors.orangeTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'Filtered',
-        value: '$filtered',
-        subtitle: 'matching',
-        valueColor: OpColors.heading,
-        icon: Icons.filter_alt_rounded,
-        iconColor: OpColors.green,
-        iconBg: OpColors.greenTint,
-      ),
-    ];
-
-    return SizedBox(
-      height: 78,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => items[i],
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: onMenuTap,
+            child: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: OpColors.primaryTint,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/top_bar/ic_top_menu.svg',
+                width: 18,
+                height: 18,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Services',
+                  style: portalText(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.15,
+                  ),
+                ),
+                Text(
+                  'Manage clinic services',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withValues(alpha: 0.75),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const TopNotificationButton(),
+        ],
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.width,
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.valueColor,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-  });
+class _StatsGrid extends StatelessWidget {
+  const _StatsGrid({required this.total});
 
-  final double width;
-  final String title;
-  final String value;
-  final String subtitle;
-  final Color valueColor;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final int total;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE8ECF2)),
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            OpColors.blue.withValues(alpha: 0.08),
+            Colors.white,
+            OpColors.primaryTint,
+          ],
+        ),
+        border: Border.all(color: OpColors.blue.withValues(alpha: 0.18)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F2A2456),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
       child: Row(
         children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: OpColors.blueTint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: OpColors.blue.withValues(alpha: 0.2)),
+            ),
+            child: const Icon(
+              Icons.layers_rounded,
+              size: 22,
+              color: OpColors.blue,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  'TOTAL SERVICES',
                   style: portalText(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
                     color: OpColors.muted,
+                    letterSpacing: 0.4,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  value,
+                  'All clinic services available',
                   style: portalText(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor,
-                    height: 1.05,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: OpColors.muted,
+                    color: const Color(0xFF64748B),
                   ),
                 ),
               ],
             ),
           ),
           Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(8),
+              color: OpColors.blue,
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, size: 15, color: iconColor),
+            child: Text(
+              '$total',
+              style: portalText(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                height: 1,
+              ),
+            ),
           ),
         ],
       ),

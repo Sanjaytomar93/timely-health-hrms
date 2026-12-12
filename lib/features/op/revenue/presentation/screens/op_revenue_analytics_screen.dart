@@ -11,6 +11,7 @@ import 'package:timelay_health/features/op/revenue/presentation/models/op_revenu
 import 'package:timelay_health/features/op/revenue/presentation/widgets/op_revenue_widgets.dart';
 import 'package:timelay_health/features/op/revenue/presentation/widgets/op_target_matrix_widget.dart';
 import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 class OpRevenueAnalyticsScreen extends StatefulWidget {
   const OpRevenueAnalyticsScreen({super.key, this.onMenuTap});
@@ -51,17 +52,41 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   final OpRevenueRemoteDataSource _remoteDataSource =
       OpRevenueRemoteDataSource();
   OpRevenueAnalyticsApiResponse? _apiResponse;
-  bool _isLoading = false;
+  bool _isLoading = true;
   String? _errorMessage;
   final Map<String, _RetailPharmacyDraft> _retailDrafts = {};
   final Set<String> _savingRetailKeys = {};
   int _auditCacheToken = 0;
   int _auditRowsCacheToken = -1;
   List<OpAuditTableRowUi>? _auditRowsCache;
+  final ScrollController _pageScroll = ScrollController();
+  final ScrollController _filterScroll = ScrollController();
+  late final List<GlobalKey> _periodChipKeys =
+      List.generate(_periods.length, (_) => GlobalKey());
 
   void _invalidateAuditRowsCache() {
     _auditCacheToken++;
     _auditRowsCache = null;
+  }
+
+  void _keepFilterVisible(String period) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_pageScroll.hasClients) {
+        _pageScroll.jumpTo(0);
+      }
+      final idx = _periods.indexOf(period);
+      if (idx < 0) return;
+      final ctx = _periodChipKeys[idx].currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   @override
@@ -71,6 +96,13 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
     _fromDate = DateTime(now.year, now.month, now.day);
     _toDate = DateTime(now.year, now.month, now.day);
     _loadAllData();
+  }
+
+  @override
+  void dispose() {
+    _pageScroll.dispose();
+    _filterScroll.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAllData() async {
@@ -125,6 +157,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
           _savingRetailKeys.clear();
           _invalidateAuditRowsCache();
         });
+        _keepFilterVisible(_selectedPeriod);
       }
     } catch (e, st) {
       debugPrint('Error loading revenue analytics: $e\n$st');
@@ -908,12 +941,13 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         cashStatusStr = '-';
       }
 
-      // Bank Audit
-      final bCred = r.bankCredit ??
+      final num? bCredRaw = r.bankCredit ??
           (_apiResponse!.rows.length == 1
               ? (_bankCredit ?? _apiResponse!.bankCredit)
               : null);
-      if (bCred != null && bCred > 0) {
+      final num? bCred =
+          (bCredRaw != null && bCredRaw > 0) ? bCredRaw : null;
+      if (bCred != null) {
         sumBankCredit += bCred;
       }
       final String bankCredStr;
@@ -924,7 +958,9 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         final diff = bCred - gOnline;
         final diffAbs = diff.abs();
         creditedDwStr = diffAbs < 0.5 ? '0' : _formatInt(diffAbs);
-        bankStatusStr = diffAbs < 0.5 ? 'MATCHED' : (diff > 0 ? 'CREDIT MORE' : 'CREDIT LESS');
+        bankStatusStr = diffAbs < 0.5
+            ? 'MATCHED'
+            : (diff > 0 ? 'CREDIT MORE' : 'CREDIT LESS');
       } else {
         bankCredStr = '-';
         creditedDwStr = '-';
@@ -933,6 +969,9 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
 
       final rawSavedBy = r.savedBy?.trim() ?? '';
       final empSubmittedBy = rawSavedBy.isNotEmpty ? rawSavedBy : '—';
+      final rawReconciledBy = r.reconciledBy?.trim() ?? '';
+      final reconciledBy =
+          rawReconciledBy.isNotEmpty ? rawReconciledBy : '—';
 
       rows.add(
         OpAuditTableRowUi(
@@ -980,6 +1019,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
           creditedDw: creditedDwStr,
           bankStatus: bankStatusStr,
           employeeSubmittedBy: empSubmittedBy,
+          reconciledBy: reconciledBy,
         ),
       );
     }
@@ -1208,6 +1248,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       _fromDate = start;
       _toDate = end;
     });
+    _keepFilterVisible(period);
     _loadRevenueAnalytics();
   }
 
@@ -1288,10 +1329,13 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
     final isSegTarget = _currentTab == _AnalyticsTab.segAndTarget;
 
     String topTitle = 'Revenue Analytics';
+    String topSubtitle = 'OP revenue insights & reports';
     if (isSegTarget) {
       topTitle = 'Set Your Target - FY 2026-27';
+      topSubtitle = 'Define monthly revenue targets';
     } else if (isGraph) {
       topTitle = 'Graphical Representation';
+      topSubtitle = 'Visual revenue trends';
     }
 
     return ColoredBox(
@@ -1300,7 +1344,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         children: [
           OpTopBar(
             title: topTitle,
-            subtitle: 'City Health Care Clinic',
+            subtitle: topSubtitle,
             showBack: _currentTab != _AnalyticsTab.revenueAnalytics,
             onMenuTap: _currentTab != _AnalyticsTab.revenueAnalytics
                 ? () => setState(
@@ -1314,20 +1358,14 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                 await _loadRevenueAnalytics();
               },
               child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
+                controller: _pageScroll,
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                ),
+                cacheExtent: 180,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
                 children: [
                   _buildTopTabSwitcher(),
-                  if (_isLoading)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: LinearProgressIndicator(
-                        minHeight: 2.5,
-                        backgroundColor: Color(0xFFE2E8F0),
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(PortalColors.brand),
-                      ),
-                    ),
                   const SizedBox(height: 12),
                   if (isSegTarget) ...[
                     OpTargetMatrixWidget(
@@ -1341,6 +1379,8 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                         });
                       },
                     ),
+                  ] else if (_isLoading) ...[
+                    const OpRevenueShimmer(),
                   ] else ...[
                     _buildPeriodFiltersRow(),
                     const SizedBox(height: 10),
@@ -1466,6 +1506,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         return SizedBox(
           height: 32,
           child: SingleChildScrollView(
+            controller: _filterScroll,
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
             physics: const BouncingScrollPhysics(),
@@ -1474,6 +1515,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                 for (var i = 0; i < _periods.length; i++) ...[
                   if (i > 0) const SizedBox(width: 6),
                   GestureDetector(
+                    key: _periodChipKeys[i],
                     onTap: () => _onPeriodSelected(_periods[i]),
                     child: Container(
                       width: itemWidth,

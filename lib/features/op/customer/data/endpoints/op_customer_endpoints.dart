@@ -12,18 +12,23 @@ class OpCustomerEndpoints {
     String month = '',
     int tzOffset = -330,
   }) {
+    final params = <String, String>{
+      'type': type,
+      'page': '$page',
+      'limit': '$limit',
+      'tzOffset': '$tzOffset',
+    };
+    if (search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+    if (status.trim().isNotEmpty) {
+      params['status'] = status.trim();
+    }
+    if (month.trim().isNotEmpty) {
+      params['month'] = month.trim();
+    }
     return Uri.parse('$_base/referralcontacts/getallreferralcontacts')
-        .replace(
-          queryParameters: {
-            'type': type,
-            'page': '$page',
-            'limit': '$limit',
-            'search': search,
-            'status': status,
-            'month': month,
-            'tzOffset': '$tzOffset',
-          },
-        )
+        .replace(queryParameters: params)
         .toString();
   }
 

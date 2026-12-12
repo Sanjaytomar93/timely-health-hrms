@@ -744,16 +744,34 @@ class _DayCell extends StatelessWidget {
             ),
           ),
           if (sublabel != null) ...[
-            const SizedBox(height: 1),
-            Text(
-              sublabel!,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: portalText(
-                fontSize: 7.5,
-                fontWeight: FontWeight.w700,
-                color: sublabelColor ?? const Color(0xFFE0499B),
-                height: 9 / 7.5,
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                children: [
+                  Container(
+                    width: 2,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: sublabelColor ?? const Color(0xFFE0499B),
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: Text(
+                      sublabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 7.5,
+                        fontWeight: FontWeight.w700,
+                        color: sublabelColor ?? const Color(0xFFE0499B),
+                        height: 9 / 7.5,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

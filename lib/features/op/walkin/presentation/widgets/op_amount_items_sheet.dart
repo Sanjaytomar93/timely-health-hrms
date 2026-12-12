@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
-import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
+import 'package:timelay_health/features/auth/data/auth_session.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
+import 'package:timelay_health/features/op/services/data/datasources/op_services_remote_datasource.dart';
+import 'package:timelay_health/features/op/services/presentation/models/op_services_ui.dart';
+import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
+import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 
 enum OpAmountItemKind { clinic, lab, pharmacy }
 
-Future<void> showOpAmountItemsSheet({
+Future<OpWalkinPatientUi?> showOpAmountItemsSheet({
   required BuildContext context,
   required OpWalkinPatientUi patient,
   required OpAmountItemKind kind,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<OpWalkinPatientUi>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -23,13 +27,15 @@ class _ItemRow {
   _ItemRow({
     required this.name,
     required this.amount,
-    String? payment,
-  })  : discount = '0',
-        discType = '₹',
-        payment = payment ?? amount,
-        payType = 'Online',
-        status = 'Paid',
-        txnId = '';
+    this.discount = '0',
+    this.discType = '₹',
+    this.payment = '0',
+    this.payType = '',
+    this.status = 'Due',
+    this.txnId = '',
+    this.serviceId = '',
+    this.wasPaid = false,
+  });
 
   String name;
   String amount;
@@ -39,16 +45,66 @@ class _ItemRow {
   String payType;
   String status;
   String txnId;
+  String serviceId;
+  bool wasPaid;
 
   double get amountNum => double.tryParse(amount) ?? 0;
   double get discountNum => double.tryParse(discount) ?? 0;
   double get paymentNum => double.tryParse(payment) ?? 0;
-  double get dueNum {
-    final d = discType == '%'
-        ? amountNum * discountNum / 100
-        : discountNum;
-    return (amountNum - d - paymentNum).clamp(0, double.infinity);
+
+  double get discountAmt {
+    if (discountNum <= 0) return 0;
+    if (discType == '%') return amountNum * discountNum / 100;
+    return discountNum;
   }
+
+  double get net =>
+      (amountNum - discountAmt).clamp(0, double.infinity).toDouble();
+
+  double get dueNum =>
+      (net - paymentNum).clamp(0, double.infinity).toDouble();
+
+  String _fmtAmt(double v) =>
+      v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+
+  void syncPaidOnFinancialChange({required double prevNet}) {
+    final prevPaid = paymentNum;
+    final wasFull = prevPaid <= 0 || prevPaid >= prevNet - 0.01;
+    final nextPaid = wasFull ? net : (prevPaid > net ? net : prevPaid);
+    payment = nextPaid <= 0 ? '0' : _fmtAmt(nextPaid);
+    syncStatus();
+  }
+
+  void syncStatus() {
+    if (paymentNum > net) payment = _fmtAmt(net);
+    final hasMode = payType.trim().isNotEmpty &&
+        payType.trim().toLowerCase() != 'n/a';
+    if (!hasMode || net <= 0 || paymentNum <= 0) {
+      status = 'Due';
+      return;
+    }
+    if (paymentNum >= net - 0.01) {
+      status = 'Paid';
+      payment = _fmtAmt(net);
+    } else {
+      status = 'Partial';
+    }
+  }
+
+  Map<String, dynamic> toPayload(String category) => {
+        'serviceId': serviceId,
+        'name': name,
+        'price': amountNum,
+        'discount': discountNum,
+        'discountType': discType,
+        'paidAmount': paymentNum,
+        'dueAmount': dueNum,
+        'description': '',
+        'category': category,
+        'paymentMode': payType,
+        'paymentStatus': status,
+        'transactionId': txnId,
+      };
 }
 
 class OpAmountItemsSheet extends StatefulWidget {
@@ -66,19 +122,37 @@ class OpAmountItemsSheet extends StatefulWidget {
 }
 
 class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
+  static const _navy = Color(0xFF231D46);
+  static const _sheetBg = Color(0xFFF6F7FB);
+
+  final _addName = TextEditingController();
   final _addAmount = TextEditingController();
+  final _listScroll = ScrollController();
+  final _remote = OpWalkinRemoteDataSource();
+  final _servicesRemote = OpServicesRemoteDataSource();
   late final List<_ItemRow> _items;
+  List<OpServiceUi> _catalog = const [];
+  List<OpServiceUi> _suggestions = const [];
+  bool _saving = false;
+  bool _adding = false;
+  bool _loadingServices = false;
+  bool _showSuggestions = false;
+  String _pendingServiceId = '';
+
+  bool get _isClinic => widget.kind == OpAmountItemKind.clinic;
+
+  bool get _isAdmin => AuthSession.currentEmployee?.isAdmin ?? false;
 
   String get _title => switch (widget.kind) {
-        OpAmountItemKind.clinic => 'Clinic Items',
+        OpAmountItemKind.clinic => 'Clinic Services',
         OpAmountItemKind.lab => 'Lab Items',
         OpAmountItemKind.pharmacy => 'Pharmacy Items',
       };
 
-  String get _addLabel => switch (widget.kind) {
-        OpAmountItemKind.clinic => '+ ADD NEW CLINIC AMOUNT:',
-        OpAmountItemKind.lab => '+ ADD NEW LAB AMOUNT:',
-        OpAmountItemKind.pharmacy => '+ ADD NEW PHARMACY AMOUNT:',
+  String get _addSectionTitle => switch (widget.kind) {
+        OpAmountItemKind.clinic => '+ ADD NEW SERVICE',
+        OpAmountItemKind.lab => '+ ADD NEW LAB AMOUNT',
+        OpAmountItemKind.pharmacy => '+ ADD NEW MEDICINE AMOUNT',
       };
 
   String get _saveLabel => switch (widget.kind) {
@@ -99,235 +173,1157 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
         OpAmountItemKind.pharmacy => OpColors.green,
       };
 
-  String get _seedAmount {
-    final raw = switch (widget.kind) {
-      OpAmountItemKind.clinic => widget.patient.clinic,
-      OpAmountItemKind.lab => widget.patient.lab,
-      OpAmountItemKind.pharmacy => widget.patient.pharmacy,
-    };
-    return raw.replaceAll(RegExp(r'[^\d.]'), '');
-  }
-
-  String get _defaultName => switch (widget.kind) {
-        OpAmountItemKind.clinic => 'Clinic Fee 1',
-        OpAmountItemKind.lab => 'Lab Test 1',
-        OpAmountItemKind.pharmacy => 'Medicine 1',
+  String get _category => switch (widget.kind) {
+        OpAmountItemKind.clinic => 'clinic',
+        OpAmountItemKind.lab => 'lab',
+        OpAmountItemKind.pharmacy => 'pharmacy',
       };
 
   @override
   void initState() {
     super.initState();
-    final seed = _seedAmount;
-    _items = [
-      if (seed.isNotEmpty && seed != '0')
-        _ItemRow(name: _defaultName, amount: seed, payment: seed),
+    _items = _loadItems();
+    if (_isClinic) _loadCatalog();
+  }
+
+  Future<void> _loadCatalog() async {
+    setState(() => _loadingServices = true);
+    try {
+      final res = await _servicesRemote.getAllServices();
+      final list = res.services
+          .map(OpServiceUi.fromJson)
+          .where((e) => e.name.trim().isNotEmpty)
+          .toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        _catalog = list;
+        _loadingServices = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingServices = false);
+    }
+  }
+
+  void _onClinicSearchChanged(String q) {
+    final query = q.trim().toLowerCase();
+    _pendingServiceId = '';
+    if (query.isEmpty) {
+      setState(() {
+        _suggestions = const [];
+        _showSuggestions = false;
+      });
+      return;
+    }
+    final matched = _catalog
+        .where((s) => s.name.toLowerCase().contains(query))
+        .take(8)
+        .toList(growable: false);
+    setState(() {
+      _suggestions = matched;
+      _showSuggestions = matched.isNotEmpty;
+    });
+  }
+
+  void _fillFromSuggestion(OpServiceUi svc) {
+    _addName.text = svc.name;
+    _addAmount.text = '${svc.price}';
+    setState(() {
+      _pendingServiceId = svc.id;
+      _suggestions = const [];
+      _showSuggestions = false;
+    });
+  }
+
+  void _commitClinicRow({
+    required String name,
+    required String amount,
+    String serviceId = '',
+  }) {
+    setState(() {
+      final row = _ItemRow(
+        name: name,
+        amount: amount,
+        payment: amount,
+        status: 'Due',
+        serviceId: serviceId,
+      );
+      row.syncStatus();
+      _items.add(row);
+      _addName.clear();
+      _addAmount.clear();
+      _pendingServiceId = '';
+      _suggestions = const [];
+      _showSuggestions = false;
+    });
+    _jumpToAddedItem();
+  }
+
+  List<_ItemRow> _loadItems() {
+    final b = widget.patient.bookingData;
+    final List raw = switch (widget.kind) {
+      OpAmountItemKind.clinic => () {
+          final services = b['services'] ?? b['serviceItems'];
+          if (services is! List) return <dynamic>[];
+          return services.where((s) {
+            if (s is! Map) return false;
+            final cat = (s['category'] ?? '').toString().toLowerCase();
+            if (cat == 'lab' || cat == 'pharmacy') return false;
+            return true;
+          }).toList();
+        }(),
+      OpAmountItemKind.lab =>
+        b['labItems'] is List ? List.from(b['labItems'] as List) : <dynamic>[],
+      OpAmountItemKind.pharmacy => b['medicineItems'] is List
+          ? List.from(b['medicineItems'] as List)
+          : <dynamic>[],
+    };
+
+    if (raw.isEmpty) {
+      final totalKey = switch (widget.kind) {
+        OpAmountItemKind.clinic => null,
+        OpAmountItemKind.lab => 'labTotal',
+        OpAmountItemKind.pharmacy => 'medicineTotal',
+      };
+      if (totalKey != null) {
+        final t = double.tryParse('${b[totalKey] ?? 0}') ?? 0;
+        if (t > 0) {
+          return [
+            _ItemRow(
+              name: switch (widget.kind) {
+                OpAmountItemKind.lab => 'Lab Test 1',
+                OpAmountItemKind.pharmacy => 'Medicine 1',
+                _ => 'Item 1',
+              },
+              amount: t == t.roundToDouble() ? '${t.toInt()}' : '$t',
+              payment: '0',
+              status: 'Due',
+            ),
+          ];
+        }
+      }
+      return [];
+    }
+
+    final bookDisc = double.tryParse('${b['discount'] ?? 0}') ?? 0;
+    final bookDiscType =
+        (b['discountType'] ?? '₹').toString().contains('%') ? '%' : '₹';
+    final maps = <Map<String, dynamic>>[
+      for (final r in raw)
+        if (r is Map) Map<String, dynamic>.from(r),
+    ];
+    final anyItemDisc = maps.any(
+      (s) => (double.tryParse('${s['discount'] ?? 0}') ?? 0) > 0,
+    );
+    final distributeBookDisc = widget.kind == OpAmountItemKind.clinic &&
+        bookDisc > 0 &&
+        !anyItemDisc &&
+        maps.isNotEmpty;
+    final prices = maps
+        .map((s) => double.tryParse('${s['price'] ?? 0}') ?? 0)
+        .toList();
+    final sumPrice = prices.fold<double>(0, (a, p) => a + p);
+    var remainingBookDisc = bookDiscType == '%'
+        ? 0.0
+        : bookDisc;
+
+    return [
+      for (var i = 0; i < maps.length; i++)
+        () {
+          final s = maps[i];
+          final price = prices[i];
+          var discount = double.tryParse('${s['discount'] ?? 0}') ?? 0;
+          var dType =
+              (s['discountType'] ?? '₹').toString().contains('%') ? '%' : '₹';
+          if (distributeBookDisc && sumPrice > 0) {
+            if (bookDiscType == '%') {
+              discount = bookDisc;
+              dType = '%';
+            } else {
+              final share = i == maps.length - 1
+                  ? remainingBookDisc
+                  : ((bookDisc * price) / sumPrice * 100).round() / 100;
+              remainingBookDisc =
+                  ((remainingBookDisc - share) * 100).round() / 100;
+              discount = share;
+              dType = '₹';
+            }
+          }
+          final discAmt =
+              dType == '%' ? price * discount / 100 : discount;
+          final net =
+              (price - discAmt).clamp(0, double.infinity).toDouble();
+          var paid = double.tryParse('${s['paidAmount'] ?? 0}') ?? 0;
+          final ps = (s['paymentStatus'] ?? '').toString();
+          final wasPaid = ps.toLowerCase() == 'paid';
+          if (wasPaid && paid <= 0) paid = net;
+          final row = _ItemRow(
+            name: (s['name'] ?? '').toString().trim().isEmpty
+                ? '${widget.kind == OpAmountItemKind.lab ? 'Lab Test' : widget.kind == OpAmountItemKind.pharmacy ? 'Medicine' : 'Service'} ${i + 1}'
+                : (s['name'] ?? '').toString(),
+            amount: price == price.roundToDouble()
+                ? '${price.toInt()}'
+                : '$price',
+            discount: discount == discount.roundToDouble()
+                ? '${discount.toInt()}'
+                : '$discount',
+            discType: dType,
+            payment: paid == paid.roundToDouble()
+                ? '${paid.toInt()}'
+                : '$paid',
+            payType: (s['paymentMode'] ?? '').toString() == 'N/A'
+                ? ''
+                : (s['paymentMode'] ?? '').toString(),
+            status: ps.isEmpty
+                ? (paid >= net - 0.01 && paid > 0
+                    ? 'Paid'
+                    : paid > 0
+                        ? 'Partial'
+                        : 'Due')
+                : ps,
+            txnId: (s['transactionId'] ?? '').toString(),
+            serviceId: (s['serviceId'] ?? s['_id'] ?? '').toString(),
+            wasPaid: wasPaid,
+          );
+          row.syncStatus();
+          return row;
+        }(),
     ];
   }
 
   @override
   void dispose() {
+    _addName.dispose();
     _addAmount.dispose();
+    _listScroll.dispose();
     super.dispose();
   }
 
-  void _addItem() {
+  void _jumpToAddedItem() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listScroll.hasClients) return;
+      _listScroll.animateTo(
+        _listScroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  Future<void> _addItem() async {
+    if (_isClinic) {
+      await _addClinicItem();
+      return;
+    }
     final v = _addAmount.text.trim();
     if (v.isEmpty) return;
     final n = double.tryParse(v);
     if (n == null || n < 0) return;
+    final fallbackName = switch (widget.kind) {
+      OpAmountItemKind.lab => 'Lab Test ${_items.length + 1}',
+      OpAmountItemKind.pharmacy => 'Medicine ${_items.length + 1}',
+      _ => 'Item ${_items.length + 1}',
+    };
     setState(() {
-      _items.add(
-        _ItemRow(
-          name: switch (widget.kind) {
-            OpAmountItemKind.clinic => 'Clinic Fee ${_items.length + 1}',
-            OpAmountItemKind.lab => 'Lab Test ${_items.length + 1}',
-            OpAmountItemKind.pharmacy => 'Medicine ${_items.length + 1}',
-          },
-          amount: v,
-          payment: v,
-        ),
+      final row = _ItemRow(
+        name: fallbackName,
+        amount: v,
+        payment: v,
+        status: 'Due',
       );
+      row.syncStatus();
+      _items.add(row);
       _addAmount.clear();
     });
+    _jumpToAddedItem();
   }
 
-  double get _totalAmount =>
-      _items.fold(0, (s, e) => s + e.amountNum);
-  double get _totalDiscount => _items.fold(0, (s, e) {
-        if (e.discType == '%') return s + e.amountNum * e.discountNum / 100;
-        return s + e.discountNum;
-      });
-  double get _totalPaid =>
-      _items.fold(0, (s, e) => s + e.paymentNum);
-  double get _totalDue =>
-      (_totalAmount - _totalDiscount - _totalPaid).clamp(0, double.infinity);
+  Future<void> _addClinicItem() async {
+    final name = _addName.text.trim();
+    final priceText = _addAmount.text.trim();
+    if (name.isEmpty) {
+      _toast('Please enter a service name');
+      return;
+    }
+    if (priceText.isEmpty) {
+      _toast('Please enter service price');
+      return;
+    }
+    final price = double.tryParse(priceText);
+    if (price == null || price < 0) {
+      _toast('Invalid price');
+      return;
+    }
 
-  String _rupee(double v) => '₹${v.toStringAsFixed(v.truncateToDouble() == v ? 0 : 2)}';
+    if (_pendingServiceId.isNotEmpty) {
+      _commitClinicRow(
+        name: name,
+        amount: priceText,
+        serviceId: _pendingServiceId,
+      );
+      return;
+    }
+
+    OpServiceUi? existing;
+    for (final s in _catalog) {
+      if (s.name.toLowerCase() == name.toLowerCase()) {
+        existing = s;
+        break;
+      }
+    }
+    if (existing != null) {
+      _commitClinicRow(
+        name: existing.name,
+        amount: priceText,
+        serviceId: existing.id,
+      );
+      return;
+    }
+
+    setState(() => _adding = true);
+    try {
+      final created = await _servicesRemote.addService(
+        name: name,
+        price: price.round(),
+      );
+      final svc = OpServiceUi.fromJson(created);
+      if (!mounted) return;
+      setState(() {
+        _catalog = [..._catalog, svc];
+        _adding = false;
+      });
+      _commitClinicRow(
+        name: svc.name,
+        amount: priceText,
+        serviceId: svc.id,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _adding = false);
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  double get _totalAmount => _items.fold(0, (s, e) => s + e.amountNum);
+  double get _totalDiscount => _items.fold(0, (s, e) => s + e.discountAmt);
+  double get _totalPaid => _items.fold(0, (s, e) => s + e.paymentNum);
+  double get _totalNet => _items.fold(0, (s, e) => s + e.net);
+  double get _totalDue =>
+      (_totalNet - _totalPaid).clamp(0, double.infinity).toDouble();
+
+  String _rupee(double v) =>
+      '₹${v.toStringAsFixed(v.truncateToDouble() == v ? 0 : 2)}';
+
+  Future<void> _save() async {
+    for (var i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      item.syncStatus();
+      final paid = item.paymentNum;
+      final mode = item.payType.trim();
+      if (paid > 0 && mode.isEmpty) {
+        _toast('Please select Payment Type for item ${i + 1}');
+        return;
+      }
+      if (mode.isNotEmpty && paid <= 0) {
+        _toast('Please enter Paid Amount for item ${i + 1}');
+        return;
+      }
+    }
+
+    final bookingId = widget.patient.bookingId.trim();
+    if (bookingId.isEmpty) {
+      _toast('Booking id missing');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final booking = Map<String, dynamic>.from(widget.patient.bookingData);
+      final itemPayload = _items.map((e) => e.toPayload(_category)).toList();
+      final categoryPaid = _items.fold<double>(0, (s, e) => s + e.paymentNum);
+
+      final existingServices = () {
+        final s = booking['services'] ?? booking['serviceItems'];
+        if (s is! List) return <Map<String, dynamic>>[];
+        return s
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }();
+
+      List<Map<String, dynamic>> services;
+      List<Map<String, dynamic>> labItems;
+      List<Map<String, dynamic>> medicineItems;
+      double labTotal;
+      double medicineTotal;
+
+      final oldLab = booking['labItems'] is List
+          ? (booking['labItems'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+      final oldMed = booking['medicineItems'] is List
+          ? (booking['medicineItems'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      if (widget.kind == OpAmountItemKind.clinic) {
+        final nonClinic = existingServices.where((s) {
+          final cat = (s['category'] ?? '').toString().toLowerCase();
+          return cat == 'lab' || cat == 'pharmacy';
+        }).toList();
+        services = [...itemPayload, ...nonClinic];
+        labItems = oldLab;
+        medicineItems = oldMed;
+        labTotal = double.tryParse('${booking['labTotal'] ?? 0}') ?? 0;
+        medicineTotal =
+            double.tryParse('${booking['medicineTotal'] ?? 0}') ?? 0;
+      } else if (widget.kind == OpAmountItemKind.lab) {
+        services = existingServices;
+        labItems = itemPayload;
+        medicineItems = oldMed;
+        labTotal = _totalNet;
+        medicineTotal =
+            double.tryParse('${booking['medicineTotal'] ?? 0}') ?? 0;
+      } else {
+        services = existingServices;
+        labItems = oldLab;
+        medicineItems = itemPayload;
+        labTotal = double.tryParse('${booking['labTotal'] ?? 0}') ?? 0;
+        medicineTotal = _totalNet;
+      }
+
+      final oldCat = booking['categoryPayment'] is Map
+          ? Map<String, dynamic>.from(booking['categoryPayment'] as Map)
+          : <String, dynamic>{};
+      final categoryPayment = {
+        'clinic': {
+          'paidAmount': widget.kind == OpAmountItemKind.clinic
+              ? categoryPaid
+              : (double.tryParse(
+                      '${(oldCat['clinic'] is Map ? oldCat['clinic']['paidAmount'] : 0) ?? 0}') ??
+                  0),
+        },
+        'lab': {
+          'paidAmount': widget.kind == OpAmountItemKind.lab
+              ? categoryPaid
+              : (double.tryParse(
+                      '${(oldCat['lab'] is Map ? oldCat['lab']['paidAmount'] : 0) ?? 0}') ??
+                  0),
+        },
+        'pharmacy': {
+          'paidAmount': widget.kind == OpAmountItemKind.pharmacy
+              ? categoryPaid
+              : (double.tryParse(
+                      '${(oldCat['pharmacy'] is Map ? oldCat['pharmacy']['paidAmount'] : 0) ?? 0}') ??
+                  0),
+        },
+      };
+
+      final clinicPaid =
+          (categoryPayment['clinic']!['paidAmount'] as num).toDouble();
+      final labPaid =
+          (categoryPayment['lab']!['paidAmount'] as num).toDouble();
+      final pharmPaid =
+          (categoryPayment['pharmacy']!['paidAmount'] as num).toDouble();
+      final totalPaid = clinicPaid + labPaid + pharmPaid;
+
+      double servicesSub = 0;
+      for (final s in services) {
+        final price = double.tryParse('${s['price'] ?? 0}') ?? 0;
+        final disc = double.tryParse('${s['discount'] ?? 0}') ?? 0;
+        final dType = '${s['discountType'] ?? '₹'}';
+        final da = dType.contains('%') ? price * disc / 100 : disc;
+        servicesSub += (price - da).clamp(0, double.infinity);
+      }
+      final subtotal = servicesSub + labTotal + medicineTotal;
+      final clinicHasItemDisc = services.any((s) {
+        final cat = (s['category'] ?? '').toString().toLowerCase();
+        if (cat == 'lab' || cat == 'pharmacy') return false;
+        return (double.tryParse('${s['discount'] ?? 0}') ?? 0) > 0;
+      });
+      final bookDiscRaw = double.tryParse('${booking['discount'] ?? 0}') ?? 0;
+      final bookDiscType = '${booking['discountType'] ?? '₹'}';
+      final keepBookDisc = bookDiscRaw > 0 && !clinicHasItemDisc;
+      final discAmt = !keepBookDisc
+          ? 0.0
+          : (bookDiscType.contains('%')
+              ? subtotal * bookDiscRaw / 100
+              : bookDiscRaw);
+      final payable =
+          (subtotal - discAmt).clamp(0, double.infinity).toDouble();
+      // Due = sum of item dues (React getBookingPaidInfo), not payable - paid alone
+      double itemDueSum = 0;
+      for (final s in [...services, ...labItems, ...medicineItems]) {
+        final price = double.tryParse('${s['price'] ?? 0}') ?? 0;
+        final disc = double.tryParse('${s['discount'] ?? 0}') ?? 0;
+        final dType = '${s['discountType'] ?? '₹'}';
+        final da = dType.contains('%') ? price * disc / 100 : disc;
+        final net = (price - da).clamp(0, double.infinity).toDouble();
+        final paid = double.tryParse('${s['paidAmount'] ?? 0}') ?? 0;
+        final due = s['dueAmount'] != null
+            ? (double.tryParse('${s['dueAmount']}') ?? 0)
+            : (net - paid).clamp(0, double.infinity).toDouble();
+        itemDueSum += due.clamp(0, double.infinity);
+      }
+      final balance = itemDueSum > 0
+          ? itemDueSum
+          : (payable - totalPaid).clamp(0, double.infinity).toDouble();
+      final payStatus = payable <= 0
+          ? 'Due'
+          : balance <= 0.01 && totalPaid > 0
+              ? 'Paid'
+              : totalPaid > 0
+                  ? 'Partial'
+                  : 'Due';
+
+      final payload = <String, dynamic>{
+        ...booking,
+        'serviceItems': services,
+        'services': services,
+        'labItems': labItems,
+        'labTotal': labTotal,
+        'medicineItems': medicineItems,
+        'medicineTotal': medicineTotal,
+        'categoryPayment': categoryPayment,
+        'partialAmount': totalPaid,
+        'amountPaid': payStatus == 'Paid'
+            ? payable
+            : (payStatus == 'Partial' ? totalPaid : 0),
+        'balanceAmount': balance,
+        'subtotal': subtotal,
+        'discount': keepBookDisc ? bookDiscRaw : 0,
+        'discountType': keepBookDisc
+            ? (bookDiscType.contains('%') ? '%' : '₹')
+            : '₹',
+        'finalPayable': payable,
+        'finalPayableAmount': payable,
+        'grandTotal': payable,
+        'totalAmount': payable,
+        'paymentStatus': payStatus,
+        'isOP': true,
+        'status': booking['status'] ?? 'confirmed',
+      };
+      payload.remove('_id');
+      payload.remove('id');
+      payload.remove('createdAt');
+      payload.remove('updatedAt');
+      payload.remove('__v');
+
+      await _remote.updateOp(bookingId: bookingId, payload: payload);
+      if (!mounted) return;
+
+      final updatedData = Map<String, dynamic>.from(booking)
+        ..addAll(payload)
+        ..['_id'] = bookingId;
+      final updated = OpWalkinPatientUi.fromJson(
+        updatedData,
+        index: widget.patient.index,
+      ).copyWith(
+        invoiceUrl: widget.patient.invoiceUrl,
+        prescriptionUrl: widget.patient.prescriptionUrl,
+      );
+
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context, updated);
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: OpColors.primary,
+          content: Text(
+            '$_title updated (${_items.length})',
+            style: portalText(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: OpColors.red,
+        content: Text(
+          msg,
+          style: portalText(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = widget.patient;
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final screenH = MediaQuery.sizeOf(context).height;
+    final maxH =
+        (screenH * 0.90 - bottomInset).clamp(280.0, screenH * 0.90);
 
     return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
+      padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-        ),
+        constraints: BoxConstraints(maxHeight: maxH),
         decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          color: _sheetBg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
-            const SizedBox(height: 10),
             Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE0DEE8),
-                borderRadius: BorderRadius.circular(4),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 8, 12, 10),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF231D46), Color(0xFF2C2558)],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 8, 0),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: _accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(_icon, size: 18, color: _accent),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _title,
-                      style: portalText(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: OpColors.heading,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                    color: OpColors.muted,
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _InfoChip(text: p.name),
-                  _InfoChip(
-                    text: p.phone,
-                    icon: Icons.phone_rounded,
-                  ),
-                  _InfoChip(text: '${p.age} Yrs / ${p.gender}'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _addLabel,
-                    style: portalText(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: OpColors.muted,
-                      letterSpacing: 0.4,
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _addAmount,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.18),
                           ),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[\d.]'),
-                            ),
-                          ],
-                          decoration: InputDecoration(
-                            hintText: 'Enter amount (₹)',
-                            hintStyle: portalText(
-                              fontSize: 13,
-                              color: OpColors.muted,
-                            ),
-                            filled: true,
-                            fillColor: const Color(0xFFF7F6FC),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(color: OpColors.border),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(color: OpColors.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: _accent, width: 1.4),
-                            ),
+                        ),
+                        child: Icon(_icon, size: 15, color: Colors.white),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _title,
+                          style: portalText(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: OpColors.primaryTint,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          onTap: _addItem,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 13,
-                            ),
-                            child: Text(
-                              '+ Add',
-                              style: portalText(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: OpColors.primary,
-                              ),
-                            ),
+                      GestureDetector(
+                        onTap: _saving ? null : () => Navigator.pop(context),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: Colors.white,
                           ),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Text(
+                        '${p.age} Yrs / ${p.gender}',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFFD0CCEA),
+                        ),
+                      ),
+                      if (p.phone.isNotEmpty) ...[
+                        Text(
+                          '  •  ',
+                          style: portalText(
+                            fontSize: 11.5,
+                            color: const Color(0xFFA7A1CC),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.phone_in_talk_rounded,
+                          size: 12,
+                          color: Color(0xFFD0CCEA),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          p.phone,
+                          style: portalText(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFFD0CCEA),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+
             Expanded(
-              child: _items.isEmpty
-                  ? Center(
+              child: ListView(
+                controller: _listScroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE7EAF2)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x070F172A),
+                          blurRadius: 10,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 22,
+                              height: 22,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEEF1F6),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(
+                                Icons.add_rounded,
+                                size: 15,
+                                color: Color(0xFF334155),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _addSectionTitle,
+                              style: portalText(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: const Color(0xFF1E293B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (_isClinic) ...[
+                          TextField(
+                            controller: _addName,
+                            onChanged: _onClinicSearchChanged,
+                            style: portalText(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: OpColors.heading,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Search or type service name...',
+                              hintStyle: portalText(
+                                fontSize: 13,
+                                color: const Color(0xFF64748B),
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: Color(0xFF94A3B8),
+                              ),
+                              suffixIcon: _loadingServices
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    )
+                                  : (_addName.text.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color: Color(0xFF94A3B8),
+                                          ),
+                                          onPressed: () {
+                                            _addName.clear();
+                                            _addAmount.clear();
+                                            _pendingServiceId = '';
+                                            _onClinicSearchChanged('');
+                                          },
+                                        )
+                                      : null),
+                              filled: true,
+                              fillColor: const Color(0xFFF9FAFC),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                  color: _accent,
+                                  width: 1.3,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_showSuggestions && _suggestions.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FBFF),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFBFDBFE),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0;
+                                      i < _suggestions.length;
+                                      i++) ...[
+                                    if (i > 0)
+                                      const Divider(
+                                        height: 1,
+                                        color: Color(0xFFE8EEF8),
+                                      ),
+                                    Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () => _fillFromSuggestion(
+                                          _suggestions[i],
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 12,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons
+                                                    .medical_services_outlined,
+                                                size: 16,
+                                                color: OpColors.blue,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Text(
+                                                  _suggestions[i].name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: portalText(
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w700,
+                                                    color: OpColors.heading,
+                                                  ),
+                                                ),
+                                              ),
+                                              Text(
+                                                '₹${_suggestions[i].price}',
+                                                style: portalText(
+                                                  fontSize: 12.5,
+                                                  fontWeight:
+                                                      FontWeight.w800,
+                                                  color: OpColors.green,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _addAmount,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[\d.]'),
+                                    ),
+                                  ],
+                                  style: portalText(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: OpColors.heading,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Price (₹)',
+                                    hintStyle: portalText(
+                                      fontSize: 13,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF9FAFC),
+                                    isDense: true,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 12,
+                                    ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: BorderSide(
+                                        color: _accent,
+                                        width: 1.3,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Material(
+                                color: OpColors.primary,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  onTap: (_saving || _adding)
+                                      ? null
+                                      : () => _addItem(),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: _adding
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.add_rounded,
+                                                size: 16,
+                                                color: Colors.white,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                'Add',
+                                                style: portalText(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ] else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _addAmount,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[\d.]'),
+                                    ),
+                                  ],
+                                  style: portalText(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: OpColors.heading,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Enter amount (₹)',
+                                    hintStyle: portalText(
+                                      fontSize: 13,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF9FAFC),
+                                    isDense: true,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 12,
+                                    ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0),
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: BorderSide(
+                                        color: _accent,
+                                        width: 1.3,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Material(
+                                color: OpColors.primary,
+                                borderRadius: BorderRadius.circular(12),
+                                child: InkWell(
+                                  onTap: _saving ? null : () => _addItem(),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.add_rounded,
+                                          size: 16,
+                                          color: Colors.white,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Add',
+                                          style: portalText(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  if (_items.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 30,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE7EAF2)),
+                      ),
                       child: Text(
-                        'No items yet. Add an amount above.',
+                        _isClinic
+                            ? 'No clinic services yet. Search above and tap Add.'
+                            : 'No items yet. Enter amount above and tap Add.',
+                        textAlign: TextAlign.center,
                         style: portalText(
                           fontSize: 13,
                           color: OpColors.muted,
@@ -335,117 +1331,126 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      itemCount: _items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) => _ItemCard(
+                  else
+                    for (var i = 0; i < _items.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      _ItemCard(
+                        key: ObjectKey(_items[i]),
                         index: i + 1,
                         item: _items[i],
-                        accent: _accent,
-                        onChanged: () => setState(() {}),
+                        locked: _items[i].wasPaid && !_isAdmin,
+                        onChanged: () => setState(() {
+                          _items[i].syncStatus();
+                        }),
                         onRemove: () => setState(() => _items.removeAt(i)),
                       ),
-                    ),
-            ),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              decoration: const BoxDecoration(
-                color: Color(0xFFF7F6FC),
-                border: Border(top: BorderSide(color: OpColors.border)),
-              ),
-              child: Wrap(
-                spacing: 14,
-                runSpacing: 6,
-                children: [
-                  _TotalText(
-                    label: 'Amount',
-                    value: _rupee(_totalAmount),
-                    color: OpColors.primary,
-                  ),
-                  _TotalText(
-                    label: 'Discount',
-                    value: _rupee(_totalDiscount),
-                    color: OpColors.red,
-                  ),
-                  _TotalText(
-                    label: 'Paid',
-                    value: _rupee(_totalPaid),
-                    color: OpColors.green,
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: OpColors.redTint,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: _TotalText(
-                      label: 'Due',
-                      value: _rupee(_totalDue),
-                      color: OpColors.red,
-                    ),
-                  ),
+                    ],
                 ],
               ),
             ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: OpColors.secondary,
-                          side: const BorderSide(color: OpColors.border),
-                          minimumSize: const Size.fromHeight(46),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+
+            Container(
+              padding: EdgeInsets.fromLTRB(14, 10, 14, 12 + bottomSafe),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xFFE7EAF2))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x0D0F172A),
+                    blurRadius: 12,
+                    offset: Offset(0, -3),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5F6FA),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _SummaryCell(
+                            label: 'TOTAL',
+                            value: _rupee(_totalAmount),
+                            labelColor: const Color(0xFF64748B),
+                            valueColor: _navy,
                           ),
                         ),
-                        child: Text(
-                          'Cancel',
-                          style: portalText(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: OpColors.secondary,
+                        _SummaryDivider(),
+                        Expanded(
+                          child: _SummaryCell(
+                            label: 'DISC',
+                            value: _rupee(_totalDiscount),
+                            labelColor: const Color(0xFF64748B),
+                            valueColor: const Color(0xFFEF4444),
                           ),
+                        ),
+                        _SummaryDivider(),
+                        Expanded(
+                          child: _SummaryCell(
+                            label: 'PAID',
+                            value: _rupee(_totalPaid),
+                            labelColor: const Color(0xFF64748B),
+                            valueColor: const Color(0xFF059669),
+                          ),
+                        ),
+                        _SummaryDivider(),
+                        Expanded(
+                          child: _SummaryCell(
+                            label: 'DUE',
+                            value: _rupee(_totalDue),
+                            labelColor: const Color(0xFFEF4444),
+                            valueColor: const Color(0xFFEF4444),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: _saving ? null : _save,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _navy,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 18,
+                            ),
+                      label: Text(
+                        _saving
+                            ? 'Saving...'
+                            : '$_saveLabel (${_items.length})',
+                        style: portalText(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: () => Navigator.pop(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: OpColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          minimumSize: const Size.fromHeight(46),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: const Icon(Icons.check_rounded, size: 18),
-                        label: Text(
-                          '$_saveLabel (${_items.length})',
-                          style: portalText(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -455,149 +1460,400 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
   }
 }
 
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.text, this.icon});
-
-  final String text;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: OpColors.primaryTint,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: OpColors.primary),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            text,
-            style: portalText(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: OpColors.primary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TotalText extends StatelessWidget {
-  const _TotalText({
+class _SummaryCell extends StatelessWidget {
+  const _SummaryCell({
     required this.label,
     required this.value,
-    required this.color,
+    required this.labelColor,
+    required this.valueColor,
   });
 
   final String label;
   final String value;
-  final Color color;
+  final Color labelColor;
+  final Color valueColor;
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '$label: ',
-            style: portalText(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: OpColors.muted,
-            ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: portalText(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            color: labelColor,
+            letterSpacing: 0.4,
           ),
-          TextSpan(
-            text: value,
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
             style: portalText(
-              fontSize: 12,
+              fontSize: 14.5,
               fontWeight: FontWeight.w800,
-              color: color,
+              color: valueColor,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _ItemCard extends StatelessWidget {
+class _SummaryDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 28,
+      color: const Color(0xFFE2E8F0),
+    );
+  }
+}
+
+class _ItemCard extends StatefulWidget {
   const _ItemCard({
+    super.key,
     required this.index,
     required this.item,
-    required this.accent,
     required this.onChanged,
     required this.onRemove,
+    this.locked = false,
   });
 
   final int index;
   final _ItemRow item;
-  final Color accent;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
+  final bool locked;
+
+  @override
+  State<_ItemCard> createState() => _ItemCardState();
+}
+
+class _ItemCardState extends State<_ItemCard> {
+  static const _payModes = [
+    'Cash',
+    'Online',
+    'Card',
+    'Wallet',
+    'Credit Card',
+  ];
+
+  late final TextEditingController _amount;
+  late final TextEditingController _discount;
+  late final TextEditingController _payment;
+  late final TextEditingController _txn;
+
+  _ItemRow get item => widget.item;
+
+  @override
+  void initState() {
+    super.initState();
+    _amount = TextEditingController(text: item.amount);
+    _discount = TextEditingController(text: item.discount);
+    _payment = TextEditingController(text: item.payment);
+    _txn = TextEditingController(text: item.txnId);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _discount.dispose();
+    _payment.dispose();
+    _txn.dispose();
+    super.dispose();
+  }
+
+  void _applyPaymentText() {
+    final t = item.payment;
+    if (_payment.text != t) _payment.text = t;
+  }
+
+  void _onFinancialChanged() {
+    final prevNet = item.net;
+    item.amount = _amount.text.trim().isEmpty ? '0' : _amount.text;
+    item.discount = _discount.text.trim().isEmpty ? '0' : _discount.text;
+    item.syncPaidOnFinancialChange(prevNet: prevNet);
+    _applyPaymentText();
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _setDiscType(String type) {
+    if (item.discType == type) return;
+    final prevNet = item.net;
+    item.discType = type;
+    if (type == '%' && item.discountNum > 100) {
+      item.discount = '100';
+      _discount.text = '100';
+    }
+    item.syncPaidOnFinancialChange(prevNet: prevNet);
+    _applyPaymentText();
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _clearPayType() {
+    setState(() {
+      item.payType = '';
+      item.syncStatus();
+    });
+    widget.onChanged();
+  }
+
+  void _onPaymentChanged() {
+    item.payment = _payment.text;
+    item.syncStatus();
+    setState(() {});
+    widget.onChanged();
+  }
+
+  Future<void> _pickPayType() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            16 + MediaQuery.paddingOf(ctx).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Payment Type',
+                style: portalText(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final m in _payModes)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    m,
+                    style: portalText(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: item.payType == m
+                          ? OpColors.primary
+                          : const Color(0xFF0F172A),
+                    ),
+                  ),
+                  trailing: item.payType == m
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          color: OpColors.primary,
+                          size: 20,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(ctx, m),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected == null) return;
+    setState(() {
+      item.payType = selected;
+      item.syncStatus();
+    });
+    widget.onChanged();
+  }
+
+  Color get _statusColor {
+    switch (item.status) {
+      case 'Paid':
+        return const Color(0xFF059669);
+      case 'Partial':
+        return const Color(0xFFD97706);
+      default:
+        return const Color(0xFFEF4444);
+    }
+  }
+
+  Color get _statusBg {
+    switch (item.status) {
+      case 'Paid':
+        return const Color(0xFFECFDF5);
+      case 'Partial':
+        return const Color(0xFFFEF3C7);
+      default:
+        return const Color(0xFFFFF5F5);
+    }
+  }
+
+  Color get _statusBorder {
+    switch (item.status) {
+      case 'Paid':
+        return const Color(0xFF6EE7B7);
+      case 'Partial':
+        return const Color(0xFFFDE68A);
+      default:
+        return const Color(0xFFFECACA);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hasPay = item.payType.trim().isNotEmpty;
+    final locked = widget.locked;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: OpColors.border),
+        color: locked ? const Color(0xFFF8FAFC) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE7EAF2)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x070F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 26,
-                height: 26,
+                width: 24,
+                height: 24,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF1F0F8),
                   shape: BoxShape.circle,
                 ),
                 child: Text(
-                  '$index',
+                  '${widget.index}',
                   style: portalText(
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w800,
-                    color: accent,
+                    color: const Color(0xFF334155),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFormField(
+                  initialValue: item.name,
+                  enabled: !locked,
+                  onChanged: (v) {
+                    item.name = v;
+                    widget.onChanged();
+                  },
+                  style: portalText(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: locked
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF0F172A),
+                  ),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (locked)
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 18,
+                  color: Color(0xFFCBD5E1),
+                )
+              else
+                GestureDetector(
+                  onTap: widget.onRemove,
+                  child: const Icon(
+                    Icons.remove_circle_rounded,
+                    size: 20,
+                    color: Color(0xFFEF4444),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 11),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Expanded(
+                child: _LabeledField(
+                  label: 'AMOUNT',
+                  child: _CtrlField(
+                    controller: _amount,
+                    keyboard: TextInputType.number,
+                    enabled: !locked,
+                    onChanged: (_) => _onFinancialChanged(),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _Field(
-                  value: item.name,
-                  onChanged: (v) {
-                    item.name = v;
-                    onChanged();
-                  },
+                child: _LabeledField(
+                  label: 'DISC.',
+                  child: _CtrlField(
+                    controller: _discount,
+                    keyboard: TextInputType.number,
+                    enabled: !locked,
+                    onChanged: (_) => _onFinancialChanged(),
+                  ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Material(
-                color: OpColors.redTint,
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  onTap: onRemove,
-                  borderRadius: BorderRadius.circular(10),
-                  child: const SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: Icon(
-                      Icons.remove_rounded,
-                      size: 18,
-                      color: OpColors.red,
-                    ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _LabeledField(
+                  label: 'DISC TYPE',
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _TypeChip(
+                          label: '₹',
+                          selected: item.discType != '%',
+                          enabled: !locked,
+                          onTap: () => _setDiscType('₹'),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _TypeChip(
+                          label: '%',
+                          selected: item.discType == '%',
+                          enabled: !locked,
+                          onTap: () => _setDiscType('%'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -608,123 +1864,178 @@ class _ItemCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _LabeledField(
-                  label: 'AMOUNT',
-                  child: _Field(
-                    value: item.amount,
-                    keyboard: TextInputType.number,
-                    onChanged: (v) {
-                      item.amount = v;
-                      onChanged();
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _LabeledField(
-                  label: 'DISC',
-                  child: _Field(
-                    value: item.discount,
-                    keyboard: TextInputType.number,
-                    onChanged: (v) {
-                      item.discount = v;
-                      onChanged();
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _LabeledField(
-                  label: 'DISC TYPE',
-                  child: _Dropdown(
-                    value: item.discType,
-                    items: const ['₹', '%'],
-                    onChanged: (v) {
-                      item.discType = v;
-                      onChanged();
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _LabeledField(
                   label: 'PAYMENT',
-                  child: _Field(
-                    value: item.payment,
+                  child: _CtrlField(
+                    controller: _payment,
                     keyboard: TextInputType.number,
-                    onChanged: (v) {
-                      item.payment = v;
-                      onChanged();
-                    },
+                    textColor: const Color(0xFF059669),
+                    fontWeight: FontWeight.w700,
+                    enabled: !locked,
+                    onChanged: (_) => _onPaymentChanged(),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: _LabeledField(
-                  label: 'P TYPE',
-                  child: _Dropdown(
-                    value: item.payType,
-                    items: const ['Online', 'Cash', 'Card'],
-                    onChanged: (v) {
-                      item.payType = v;
-                      onChanged();
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: OpColors.greenTint,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  item.status,
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: OpColors.green,
+                  label: 'PAY TYPE',
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      GestureDetector(
+                        onTap: locked ? null : _pickPayType,
+                        child: Container(
+                          height: 40,
+                          width: double.infinity,
+                          padding: EdgeInsets.only(
+                            left: 10,
+                            right: hasPay && !locked ? 28 : 10,
+                          ),
+                          alignment: Alignment.centerLeft,
+                          decoration: BoxDecoration(
+                            color: locked
+                                ? const Color(0xFFF1F5F9)
+                                : const Color(0xFFF9FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: hasPay && !locked
+                                  ? OpColors.primary.withValues(alpha: 0.35)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  hasPay ? item.payType : 'Choose...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: portalText(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: locked
+                                        ? const Color(0xFF94A3B8)
+                                        : hasPay
+                                            ? const Color(0xFF0F172A)
+                                            : const Color(0xFF94A3B8),
+                                  ),
+                                ),
+                              ),
+                              if (!hasPay && !locked)
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (hasPay && !locked)
+                        Positioned(
+                          top: -6,
+                          right: -6,
+                          child: GestureDetector(
+                            onTap: _clearPayType,
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 1.5,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x22000000),
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _Field(
-                  value: item.txnId,
-                  hint: 'Txn ID',
-                  onChanged: (v) {
-                    item.txnId = v;
-                    onChanged();
-                  },
+                child: _LabeledField(
+                  label: 'STATUS',
+                  child: Container(
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _statusBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _statusBorder),
+                    ),
+                    child: Text(
+                      item.status,
+                      style: portalText(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: _statusColor,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: OpColors.redTint,
-                  borderRadius: BorderRadius.circular(8),
+            ],
+          ),
+          const SizedBox(height: 11),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: _LabeledField(
+                  label: 'TRANSACTION ID',
+                  child: _CtrlField(
+                    controller: _txn,
+                    hint: 'Txn ID',
+                    enabled: !locked,
+                    onChanged: (v) {
+                      item.txnId = v;
+                      widget.onChanged();
+                    },
+                  ),
                 ),
-                child: Text(
-                  'Due ₹${item.dueNum.toStringAsFixed(0)}',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: OpColors.red,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _LabeledField(
+                  label: 'DUE',
+                  labelColor: const Color(0xFFEF4444),
+                  child: Container(
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF5F5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '₹${item.dueNum.toStringAsFixed(0)}',
+                        style: portalText(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFFEF4444),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -736,11 +2047,68 @@ class _ItemCard extends StatelessWidget {
   }
 }
 
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Container(
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: !enabled
+              ? const Color(0xFFF1F5F9)
+              : selected
+                  ? OpColors.primary
+                  : const Color(0xFFF9FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: !enabled
+                ? const Color(0xFFE2E8F0)
+                : selected
+                    ? OpColors.primary
+                    : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Text(
+          label,
+          style: portalText(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: !enabled
+                ? const Color(0xFF94A3B8)
+                : selected
+                    ? Colors.white
+                    : const Color(0xFF0F172A),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _LabeledField extends StatelessWidget {
-  const _LabeledField({required this.label, required this.child});
+  const _LabeledField({
+    required this.label,
+    required this.child,
+    this.labelColor = const Color(0xFF64748B),
+  });
 
   final String label;
   final Widget child;
+  final Color labelColor;
 
   @override
   Widget build(BuildContext context) {
@@ -749,106 +2117,85 @@ class _LabeledField extends StatelessWidget {
       children: [
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: portalText(
-            fontSize: 9,
+            fontSize: 9.5,
             fontWeight: FontWeight.w800,
-            color: OpColors.muted,
-            letterSpacing: 0.3,
+            color: labelColor,
+            letterSpacing: 0.4,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 5),
         child,
       ],
     );
   }
 }
 
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.value,
+class _CtrlField extends StatelessWidget {
+  const _CtrlField({
+    required this.controller,
     required this.onChanged,
     this.hint,
     this.keyboard,
+    this.textColor = const Color(0xFF0F172A),
+    this.fontWeight = FontWeight.w600,
+    this.enabled = true,
   });
 
-  final String value;
+  final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final String? hint;
   final TextInputType? keyboard;
+  final Color textColor;
+  final FontWeight fontWeight;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    return TextFormField(
-      initialValue: value,
-      keyboardType: keyboard,
-      onChanged: onChanged,
-      style: portalText(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: OpColors.heading,
-      ),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: portalText(fontSize: 12, color: OpColors.muted),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        filled: true,
-        fillColor: const Color(0xFFF7F6FC),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: OpColors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: OpColors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: OpColors.primary, width: 1.2),
-        ),
-      ),
-    );
-  }
-}
-
-class _Dropdown extends StatelessWidget {
-  const _Dropdown({
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String value;
-  final List<String> items;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF7F6FC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: OpColors.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-          style: portalText(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: OpColors.heading,
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboard,
+        enabled: enabled,
+        onChanged: onChanged,
+        style: portalText(
+          fontSize: 13,
+          fontWeight: fontWeight,
+          color: enabled ? textColor : const Color(0xFF94A3B8),
+        ),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: portalText(
+            fontSize: 12.5,
+            color: const Color(0xFF64748B),
           ),
-          items: [
-            for (final i in items)
-              DropdownMenuItem(value: i, child: Text(i)),
-          ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          filled: true,
+          fillColor: enabled
+              ? const Color(0xFFF9FAFC)
+              : const Color(0xFFF1F5F9),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          disabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide:
+                const BorderSide(color: Color(0xFF231D46), width: 1.2),
+          ),
         ),
       ),
     );

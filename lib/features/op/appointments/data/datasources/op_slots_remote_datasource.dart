@@ -12,14 +12,20 @@ class OpSlotsRemoteDataSource {
   final http.Client _client;
 
   Future<OpSlotsResponse> getAppointmentSlots({
-    required String date,
+    String? date,
     String? doctorId,
     String? dayOfWeek,
+    String? status,
+    String? shift,
+    bool today = false,
   }) async {
     final url = OpSlotsEndpoints.getAppointmentSlots(
       date: date,
       doctorId: doctorId,
       dayOfWeek: dayOfWeek,
+      status: status,
+      shift: shift,
+      today: today,
     );
     final response = await _client
         .get(

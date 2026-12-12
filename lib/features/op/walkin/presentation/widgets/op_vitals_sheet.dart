@@ -1,34 +1,59 @@
 import 'package:flutter/material.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
-import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
+import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
+import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 
-Future<void> showOpVitalsSheet({
+Future<OpWalkinPatientUi?> showOpVitalsSheet({
   required BuildContext context,
   required OpWalkinPatientUi patient,
+  OpWalkinRemoteDataSource? dataSource,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<OpWalkinPatientUi>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    builder: (_) => OpVitalsSheet(patient: patient),
+    useRootNavigator: true,
+    builder: (_) => OpVitalsSheet(
+      patient: patient,
+      dataSource: dataSource ?? OpWalkinRemoteDataSource(),
+    ),
   );
 }
 
 class OpVitalsSheet extends StatefulWidget {
-  const OpVitalsSheet({super.key, required this.patient});
+  const OpVitalsSheet({
+    super.key,
+    required this.patient,
+    required this.dataSource,
+  });
+
   final OpWalkinPatientUi patient;
+  final OpWalkinRemoteDataSource dataSource;
 
   @override
   State<OpVitalsSheet> createState() => _OpVitalsSheetState();
 }
 
 class _OpVitalsSheetState extends State<OpVitalsSheet> {
-  final _temp = TextEditingController();
-  final _bp = TextEditingController();
-  final _pulse = TextEditingController();
-  final _weight = TextEditingController();
-  final _glucose = TextEditingController();
+  late final TextEditingController _temp;
+  late final TextEditingController _bp;
+  late final TextEditingController _pulse;
+  late final TextEditingController _weight;
+  late final TextEditingController _glucose;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.patient.bookingData;
+    _temp = TextEditingController(text: '${b['vitalsTemp'] ?? ''}');
+    _bp = TextEditingController(text: '${b['vitalsBp'] ?? ''}');
+    _pulse = TextEditingController(text: '${b['vitalsPr'] ?? ''}');
+    _weight = TextEditingController(text: '${b['vitalsWeight'] ?? ''}');
+    _glucose = TextEditingController(text: '${b['vitalsGlucose'] ?? ''}');
+  }
 
   @override
   void dispose() {
@@ -40,22 +65,65 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
     super.dispose();
   }
 
-  void _save() {
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Vitals saved for ${widget.patient.name}',
-          style: portalText(
-            fontSize: 13,
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
+  Future<void> _save() async {
+    final bookingId = widget.patient.bookingId.trim();
+    if (bookingId.isEmpty) {
+      setState(() => _error = 'Booking id missing');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      final temp = _temp.text.trim();
+      final bp = _bp.text.trim();
+      final pr = _pulse.text.trim();
+      final weight = _weight.text.trim();
+      final glucose = _glucose.text.trim();
+
+      await widget.dataSource.saveVitals(
+        bookingId: bookingId,
+        vitalsTemp: temp,
+        vitalsBp: bp,
+        vitalsPr: pr,
+        vitalsWeight: weight,
+        vitalsGlucose: glucose,
+      );
+
+      if (!mounted) return;
+      final updatedData = Map<String, dynamic>.from(widget.patient.bookingData)
+        ..['vitalsTemp'] = temp
+        ..['vitalsBp'] = bp
+        ..['vitalsPr'] = pr
+        ..['vitalsWeight'] = weight
+        ..['vitalsGlucose'] = glucose;
+
+      final updated = widget.patient.copyWithBooking(bookingData: updatedData);
+      Navigator.pop(context, updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Vitals saved successfully!',
+            style: portalText(
+              fontSize: 13,
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+            ),
           ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
         ),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
   }
 
   @override
@@ -136,7 +204,7 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
                       ),
                     ),
                     IconButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: _saving ? null : () => Navigator.pop(context),
                       icon: const Icon(
                         Icons.close_rounded,
                         color: Color(0xFF94A3B8),
@@ -159,7 +227,9 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
                         unit: '°F',
                         hint: 'e.g. 98.6',
                         controller: _temp,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
                       const SizedBox(height: 14),
                       _VitalField(
@@ -183,7 +253,9 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
                         unit: 'Kg',
                         hint: 'e.g. 65',
                         controller: _weight,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
                       const SizedBox(height: 14),
                       _VitalField(
@@ -191,8 +263,21 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
                         unit: 'mg/dl',
                         hint: 'e.g. 100',
                         controller: _glucose,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: portalText(
+                            fontSize: 12,
+                            color: OpColors.red,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 20),
                     ],
                   ),
@@ -201,66 +286,35 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
               const Divider(height: 1, color: Color(0xFFF1F5F9)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Material(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          onTap: () => Navigator.pop(context),
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            height: 48,
-                            alignment: Alignment.center,
-                            child: Text(
-                              'Cancel',
+                child: Material(
+                  color: OpColors.primary,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: _saving ? null : _save,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      height: 48,
+                      width: double.infinity,
+                      alignment: Alignment.center,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              'Save Vitals',
                               style: portalText(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF64748B),
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
                               ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: Material(
-                        color: OpColors.primary,
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          onTap: _save,
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            height: 48,
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_outline_rounded,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Save Vitals',
-                                  style: portalText(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -270,7 +324,6 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
     );
   }
 }
-
 
 class _VitalField extends StatelessWidget {
   const _VitalField({

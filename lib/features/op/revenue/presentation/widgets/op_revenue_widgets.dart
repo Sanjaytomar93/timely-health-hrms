@@ -74,483 +74,398 @@ class OpRevenueTabButton extends StatelessWidget {
   }
 }
 
-// =========================================================
-// 2. Grand Total Hero Card
-// =========================================================
-class OpRevenueGrandTotalCard extends StatelessWidget {
+class OpRevenueGrandTotalCard extends StatefulWidget {
   const OpRevenueGrandTotalCard({super.key, required this.data});
 
   final OpRevenueGrandTotalUi data;
 
   @override
+  State<OpRevenueGrandTotalCard> createState() =>
+      _OpRevenueGrandTotalCardState();
+}
+
+class _OpRevenueGrandTotalCardState extends State<OpRevenueGrandTotalCard> {
+  OpRevenueGrandTotalUi get data => widget.data;
+
+  static const Color _ink = Color(0xFFF8FAFC);
+  static const Color _muted = Color(0xFFC7C5DA);
+  static const Color _shortfall = Color(0xFFFB7185);
+  static const Color _surplus = Color(0xFF34D399);
+  static const Color _totalPharm = Color(0xFFFBBF24);
+  static const Color _online = Color(0xFF34D399);
+  static const Color _due = Color(0xFFFB7185);
+  static const Color _clinic = Color(0xFF60A5FA);
+  static const Color _lab = Color(0xFFA78BFA);
+  static const Color _pharmacy = Color(0xFF34D399);
+
+  String get _amountDelta {
+    if (data.shortfallText == 'No target set' ||
+        data.shortfallText == 'Target Met') {
+      return '';
+    }
+    final m = RegExp(r'([+-]?₹[\d,]+)').firstMatch(data.shortfallText);
+    if (m == null) return '';
+    return '(${m.group(1)})';
+  }
+
+  Color _sfColor(bool isSurplus, String shortfall) {
+    if (shortfall == 'No target set') return _muted;
+    if (shortfall == '0%') return _surplus;
+    return isSurplus ? _surplus : _shortfall;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final badgeColor = data.isSurplus ? _surplus : _shortfall;
+    final footerSf = data.shortfallPercent
+        .replaceAll('Shortfall ', '')
+        .replaceAll('Exceeded ', '');
+
     return Container(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1E2042), Color(0xFF151433)],
-        ),
+        color: const Color(0xFF26204A),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF151433).withValues(alpha: 0.4),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 32,
+            offset: const Offset(0, 12),
+          ),
+          BoxShadow(
+            color: Colors.white.withValues(alpha: 0.08),
+            blurRadius: 0,
+            offset: const Offset(0, 1),
+            spreadRadius: 0,
           ),
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header row
-          Row(
-            children: [
-              Container(
-                width: 27,
-                height: 27,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  '₹',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'GRAND TOTAL',
-                style: portalText(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: data.isSurplus
-                      ? const Color(0xFF064E3B)
-                      : const Color(0xFF581C26),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: data.isSurplus
-                        ? const Color(0xFF10B981).withValues(alpha: 0.4)
-                        : const Color(0xFFEF4444).withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Text(
-                  data.shortfallPercent,
-                  style: portalText(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: data.isSurplus
-                        ? const Color(0xFF34D399)
-                        : const Color(0xFFFB7185),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Two boxes: Total Revenue & Footfall Total
-          Row(
-            children: [
-              // Total Revenue
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.05),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Total Revenue',
-                        style: portalText(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      RichText(
-                        text: TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${data.totalRevenue} ',
-                              style: portalText(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            TextSpan(
-                              text: '/ ${data.revenueTarget}',
-                              style: portalText(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF94A3B8),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(
-                            data.isSurplus
-                                ? Icons.arrow_upward_rounded
-                                : Icons.arrow_downward_rounded,
-                            size: 13,
-                            color: data.isSurplus
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFFF43F5E),
-                          ),
-                          const SizedBox(width: 2),
-                          Flexible(
-                            child: Text(
-                              data.shortfallText,
-                              overflow: TextOverflow.ellipsis,
-                              style: portalText(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: data.isSurplus
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFFF43F5E),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-
-              // Footfall Total
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.05),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Footfall Total',
-                        style: portalText(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      RichText(
-                        text: TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${data.footfallTotal} ',
-                              style: portalText(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            TextSpan(
-                              text: '/ ${data.footfallTarget}',
-                              style: portalText(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF94A3B8),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.warning_amber_rounded,
-                            size: 13,
-                            color: Color(0xFFFBBF24),
-                          ),
-                          const SizedBox(width: 3),
-                          Flexible(
-                            child: Text(
-                              data.conversionRate,
-                              overflow: TextOverflow.ellipsis,
-                              style: portalText(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFFFBBF24),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Target Progress / Shortfall Percentage
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                data.targetDaysHeader,
-                style: portalText(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFFCBD5E1),
-                ),
-              ),
-              Text(
-                data.shortfallPercent.replaceAll('Shortfall ', '').replaceAll('Exceeded ', ''),
-                style: portalText(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: data.isSurplus
-                      ? const Color(0xFF34D399)
-                      : const Color(0xFFFB7185),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
             child: Container(
-              height: 5,
-              color: const Color(0xFF2E2D55),
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: (data.targetProgressPercent / 100).clamp(0.0, 1.0),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFBBF24),
-                    borderRadius: BorderRadius.circular(6),
+              padding: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.1),
                   ),
                 ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.1),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      '₹',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'GRAND TOTAL',
+                          style: portalText(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _muted,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                data.totalRevenue,
+                                style: portalText(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ink,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '/ ${data.revenueTarget}',
+                                style: portalText(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _muted,
+                                ),
+                              ),
+                              if (_amountDelta.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  _amountDelta,
+                                  style: portalText(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: badgeColor,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      data.shortfallPercent,
+                      style: portalText(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 10),
-
-          // Bottom 3 breakdown pills
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.04),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Cash',
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        data.cash,
-                        style: portalText(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.04),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Online',
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF34D399),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        data.online,
-                        style: portalText(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF34D399),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.04),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Due',
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFFFB7185),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        data.due,
-                        style: portalText(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFFFB7185),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            height: 1,
-            color: Colors.white.withValues(alpha: 0.08),
-          ),
-          const SizedBox(height: 10),
-
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
               children: [
-                Expanded(
-                  child: _GrandDeptMini(
-                    label: 'Clinic',
-                    revenue: data.clinicRevenue,
-                    target: data.clinicTarget,
-                    footfall: data.clinicFootfall,
-                    footfallTarget: data.clinicFootfallTarget,
-                    shortfall: data.clinicShortfall,
-                    isSurplus: data.clinicIsSurplus,
-                    color: const Color(0xFF60A5FA),
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      'TARGET',
+                      style: portalText(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _muted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          height: 6,
+                          color: Colors.white.withValues(alpha: 0.1),
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: (data.targetProgressPercent / 100)
+                                .clamp(0.0, 1.0),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: _totalPharm,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _GrandDeptMini(
-                    label: 'Lab',
-                    revenue: data.labRevenue,
-                    target: data.labTarget,
-                    footfall: data.labFootfall,
-                    footfallTarget: data.labFootfallTarget,
-                    shortfall: data.labShortfall,
-                    isSurplus: data.labIsSurplus,
-                    color: const Color(0xFFC084FC),
+                const SizedBox(height: 6),
+                Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                      textAlign: TextAlign.center,
+                      TextSpan(
+                        style: portalText(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _muted,
+                        ),
+                        children: [
+                          const TextSpan(text: 'Cash: '),
+                          TextSpan(
+                            text: data.cash,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '  |  ',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          const TextSpan(text: 'Online: '),
+                          TextSpan(
+                            text: data.online,
+                            style: const TextStyle(
+                              color: _online,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          TextSpan(
+                            text: '  |  ',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          const TextSpan(text: 'Due: '),
+                          TextSpan(
+                            text: data.due,
+                            style: const TextStyle(
+                              color: _due,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _GrandDeptMini(
-                    label: 'Clinic Pharmacy',
-                    revenue: data.clinicPharmRevenue,
-                    target: data.clinicPharmTarget,
-                    footfall: data.clinicPharmFootfall,
-                    footfallTarget: data.clinicPharmFootfallTarget,
-                    shortfall: data.clinicPharmShortfall,
-                    isSurplus: data.clinicPharmIsSurplus,
-                    color: const Color(0xFF34D399),
-                  ),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Table(
+              border: TableBorder(
+                horizontalInside: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.1),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _GrandDeptMini(
-                    label: 'Total Pharmacy',
-                    revenue: data.totalPharmRevenue,
-                    target: data.totalPharmTarget,
-                    footfall: data.totalPharmFootfall,
-                    footfallTarget: data.totalPharmFootfallTarget,
-                    shortfall: data.totalPharmShortfall,
-                    isSurplus: data.totalPharmIsSurplus,
-                    color: const Color(0xFFFBBF24),
+                verticalInside: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.1),
+                ),
+              ),
+              columnWidths: const {
+                0: FlexColumnWidth(1.55),
+                1: FlexColumnWidth(1.05),
+                2: FlexColumnWidth(1.0),
+                3: FlexColumnWidth(1.05),
+                4: FlexColumnWidth(0.95),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
                   ),
+                  children: [
+                    _th('Dept', align: TextAlign.left),
+                    _th('Revenue', align: TextAlign.right, color: _ink),
+                    _th('Target', align: TextAlign.right),
+                    _th('Footfall', align: TextAlign.center),
+                    _th('Shortfall', align: TextAlign.right, color: _shortfall),
+                  ],
+                ),
+                _deptRow(
+                  'Clinic',
+                  _clinic,
+                  data.clinicRevenue,
+                  data.clinicTarget,
+                  '${data.clinicFootfall} / ${data.clinicFootfallTarget}',
+                  data.clinicShortfall,
+                  data.clinicIsSurplus,
+                  alt: false,
+                ),
+                _deptRow(
+                  'Lab',
+                  _lab,
+                  data.labRevenue,
+                  data.labTarget,
+                  '${data.labFootfall} / ${data.labFootfallTarget}',
+                  data.labShortfall,
+                  data.labIsSurplus,
+                  alt: true,
+                ),
+                _deptRow(
+                  'Clinic Pharmacy',
+                  _pharmacy,
+                  data.clinicPharmRevenue,
+                  data.clinicPharmTarget,
+                  '${data.clinicPharmFootfall} / ${data.clinicPharmFootfallTarget}',
+                  data.clinicPharmShortfall,
+                  data.clinicPharmIsSurplus,
+                  alt: false,
+                ),
+                _deptRow(
+                  'Total Pharmacy',
+                  _totalPharm,
+                  data.totalPharmRevenue,
+                  data.totalPharmTarget,
+                  '${data.totalPharmFootfall} / ${data.totalPharmFootfallTarget}',
+                  data.totalPharmShortfall,
+                  data.totalPharmIsSurplus,
+                  alt: true,
+                  mutedRevenue: data.totalPharmRevenue == '₹0',
+                ),
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    border: Border(
+                      top: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.2),
+                      ),
+                    ),
+                  ),
+                  children: [
+                    _td('Grand Total',
+                        align: TextAlign.left,
+                        color: _ink,
+                        bold: true),
+                    _td(data.totalRevenue,
+                        align: TextAlign.right,
+                        color: _ink,
+                        bold: true),
+                    _td(data.revenueTarget,
+                        align: TextAlign.right, color: _muted, bold: true),
+                    _td(
+                      '${data.footfallTotal.replaceAll('+', '')} / ${data.footfallTarget}',
+                      align: TextAlign.center,
+                      color: _ink,
+                      bold: true,
+                    ),
+                    _td(
+                      footerSf == 'No target' ? '—' : footerSf,
+                      align: TextAlign.right,
+                      color: badgeColor,
+                      bold: true,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -559,185 +474,119 @@ class OpRevenueGrandTotalCard extends StatelessWidget {
       ),
     );
   }
-}
 
-class _GrandDeptMini extends StatelessWidget {
-  const _GrandDeptMini({
-    required this.label,
-    required this.revenue,
-    required this.target,
-    required this.footfall,
-    required this.footfallTarget,
-    required this.shortfall,
-    required this.isSurplus,
-    required this.color,
-  });
-
-  final String label;
-  final String revenue;
-  final String target;
-  final String footfall;
-  final String footfallTarget;
-  final String shortfall;
-  final bool isSurplus;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final String statusLabel;
-    final String percentText;
-    final Color shortfallColor;
-    if (shortfall == 'No target set') {
-      statusLabel = 'No target';
-      percentText = '—';
-      shortfallColor = const Color(0xFF94A3B8);
-    } else if (shortfall == '0%') {
-      statusLabel = 'Matched';
-      percentText = '0%';
-      shortfallColor = const Color(0xFF34D399);
-    } else if (isSurplus) {
-      statusLabel = 'Exceeded';
-      percentText = shortfall;
-      shortfallColor = const Color(0xFF34D399);
-    } else {
-      statusLabel = 'Shortfall';
-      percentText = shortfall;
-      shortfallColor = const Color(0xFFFB7185);
-    }
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+  TableRow _deptRow(
+    String name,
+    Color color,
+    String revenue,
+    String target,
+    String footfall,
+    String shortfall,
+    bool isSurplus, {
+    required bool alt,
+    bool mutedRevenue = false,
+  }) {
+    final sfColor = _sfColor(isSurplus, shortfall);
+    final sfText = shortfall == 'No target set' ? '—' : shortfall;
+    return TableRow(
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
+        color: alt ? Colors.white.withValues(alpha: 0.02) : null,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: portalText(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Total',
-                  style: portalText(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                RichText(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+          child: Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  text: TextSpan(
-                    children: [
-                      TextSpan(
-                        text: revenue,
-                        style: portalText(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' / $target',
-                        style: portalText(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Footfall',
                   style: portalText(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: color,
                   ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.groups_rounded,
-                      size: 12,
-                      color: color.withValues(alpha: 0.85),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        '$footfall / $footfallTarget',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: portalText(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFCBD5E1),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                statusLabel,
-                style: portalText(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w600,
-                  color: shortfallColor,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                percentText,
-                style: portalText(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: shortfallColor,
                 ),
               ),
             ],
           ),
-        ],
+        ),
+        _td(
+          revenue,
+          align: TextAlign.right,
+          color: mutedRevenue ? _ink.withValues(alpha: 0.55) : _ink,
+          bold: true,
+        ),
+        _td(target, align: TextAlign.right, color: _muted),
+        _td(
+          footfall,
+          align: TextAlign.center,
+          color: mutedRevenue ? _ink.withValues(alpha: 0.6) : _ink.withValues(alpha: 0.9),
+        ),
+        _td(sfText, align: TextAlign.right, color: sfColor, bold: true),
+      ],
+    );
+  }
+
+  Widget _th(String text, {TextAlign align = TextAlign.left, Color? color}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        align == TextAlign.left ? 10 : 6,
+        7,
+        align == TextAlign.right ? 10 : 6,
+        7,
+      ),
+      child: Text(
+        text,
+        textAlign: align,
+        style: portalText(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: color ?? _muted,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
+
+  Widget _td(
+    String text, {
+    TextAlign align = TextAlign.left,
+    Color color = _ink,
+    bool bold = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        align == TextAlign.left ? 10 : 6,
+        7,
+        align == TextAlign.right ? 10 : 6,
+        7,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: align == TextAlign.right
+            ? Alignment.centerRight
+            : align == TextAlign.center
+                ? Alignment.center
+                : Alignment.centerLeft,
+        child: Text(
+          text,
+          textAlign: align,
+          maxLines: 1,
+          softWrap: false,
+          style: portalText(
+            fontSize: 12.5,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            color: color,
+          ),
+        ),
       ),
     );
   }
@@ -1173,6 +1022,7 @@ class OpRevenueAuditTable extends StatefulWidget {
   static const double bankStatusColWidth = 76.0;
 
   static const double employeeSubmittedByColWidth = 136.0;
+  static const double reconciledByColWidth = 120.0;
 
   static const double cashAuditTotalWidth =
       cashRcvdColWidth + cashDwColWidth + cashStatusColWidth;
@@ -1233,6 +1083,7 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
   double get bankStatusColWidth => OpRevenueAuditTable.bankStatusColWidth;
   double get employeeSubmittedByColWidth =>
       OpRevenueAuditTable.employeeSubmittedByColWidth;
+  double get reconciledByColWidth => OpRevenueAuditTable.reconciledByColWidth;
   double get cashAuditTotalWidth => OpRevenueAuditTable.cashAuditTotalWidth;
   double get bankAuditTotalWidth => OpRevenueAuditTable.bankAuditTotalWidth;
 
@@ -1241,7 +1092,8 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
       totalPharmGroupWidth +
       cashAuditTotalWidth +
       bankAuditTotalWidth +
-      employeeSubmittedByColWidth;
+      employeeSubmittedByColWidth +
+      reconciledByColWidth;
 
   @override
   void initState() {
@@ -1282,7 +1134,9 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
   @override
   void didUpdateWidget(covariant OpRevenueAuditTable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncControllers();
+    if (!identical(oldWidget.rows, widget.rows)) {
+      _syncControllers();
+    }
     if (oldWidget.rows.length != widget.rows.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -1361,7 +1215,12 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
     final screenH = MediaQuery.sizeOf(context).height;
     final bodyH = rows.length * _rowHeight;
     final maxBodyH = (screenH * 0.55).clamp(200.0, 480.0);
-    final tableBodyH = bodyH < maxBodyH ? bodyH : maxBodyH;
+    final preferOuterScroll = rows.length <= 93;
+    final tableBodyH =
+        preferOuterScroll ? bodyH : (bodyH < maxBodyH ? bodyH : maxBodyH);
+    final vPhysics = preferOuterScroll
+        ? const NeverScrollableScrollPhysics()
+        : const ClampingScrollPhysics();
 
     return Container(
       decoration: BoxDecoration(
@@ -1422,7 +1281,8 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
                             itemExtent: _rowHeight,
                             itemCount: rows.length,
                             padding: EdgeInsets.zero,
-                            physics: const ClampingScrollPhysics(),
+                            physics: vPhysics,
+                            primary: false,
                             itemBuilder: (context, index) =>
                                 _buildDateCell(rows[index]),
                           ),
@@ -1454,6 +1314,11 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
                                   employeeSubmittedByColWidth,
                                   const Color(0xFF334155),
                                 ),
+                                _buildFullHeightHeaderCell(
+                                  'RECONCILED BY',
+                                  reconciledByColWidth,
+                                  const Color(0xFF334155),
+                                ),
                               ],
                             ),
                             Expanded(
@@ -1462,9 +1327,11 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
                                 itemExtent: _rowHeight,
                                 itemCount: rows.length,
                                 padding: EdgeInsets.zero,
-                                physics: const ClampingScrollPhysics(),
-                                itemBuilder: (context, index) =>
-                                    _buildScrollableDataRow(rows[index]),
+                                physics: vPhysics,
+                                primary: false,
+                                itemBuilder: (context, index) => RepaintBoundary(
+                                  child: _buildScrollableDataRow(rows[index]),
+                                ),
                               ),
                             ),
                           ],
@@ -2195,9 +2062,12 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
             isBank: true,
           ),
 
-          // Employee Submitted By (1 col after Bank Audit)
           _buildEmployeeSubmittedByCell(
             isSum ? '—' : row.employeeSubmittedBy,
+            isSum: isSum,
+          ),
+          _buildReconciledByCell(
+            isSum ? '—' : row.reconciledBy,
             isSum: isSum,
           ),
         ],
@@ -2346,14 +2216,35 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
   }
 
   Widget _buildEmployeeSubmittedByCell(String text, {bool isSum = false}) {
+    return _buildNameColCell(
+      text,
+      width: employeeSubmittedByColWidth,
+      isSum: isSum,
+    );
+  }
+
+  Widget _buildReconciledByCell(String text, {bool isSum = false}) {
+    return _buildNameColCell(
+      text,
+      width: reconciledByColWidth,
+      isSum: isSum,
+    );
+  }
+
+  Widget _buildNameColCell(
+    String text, {
+    required double width,
+    bool isSum = false,
+  }) {
     final clean = text.trim();
     final isDash = clean.isEmpty || clean == '—' || clean == '-';
     return Container(
-      width: employeeSubmittedByColWidth,
+      width: width,
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: isSum ? const Color(0xFFF8FAFC) : Colors.white,
+        color: isSum ? const Color(0xFFF8FAFC) : const Color(0xFFF8FAFF),
+        border: const Border(right: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       alignment: Alignment.center,
       child: Text(

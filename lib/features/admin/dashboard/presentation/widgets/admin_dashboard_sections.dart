@@ -837,377 +837,6 @@ class _HeatmapCell extends StatelessWidget {
   }
 }
 
-class AdminLiveWorkforceCard extends StatelessWidget {
-  const AdminLiveWorkforceCard({
-    super.key,
-    required this.totalStaff,
-    required this.presentNow,
-    required this.lateNow,
-    required this.onLeaveNow,
-    required this.absentNow,
-    this.onViewAll,
-  });
-
-  final int totalStaff;
-  final int presentNow;
-  final int lateNow;
-  final int onLeaveNow;
-  final int absentNow;
-  final VoidCallback? onViewAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = [
-      (Icons.groups_rounded, 'Present Now', presentNow, const Color(0xFF059669)),
-      (Icons.access_time_rounded, 'Late Arrivals', lateNow, const Color(0xFFD97706)),
-      (Icons.work_outline_rounded, 'On Leave', onLeaveNow, const Color(0xFF2563EB)),
-      (Icons.person_off_outlined, 'Absent Today', absentNow, const Color(0xFFEF4444)),
-    ];
-
-    final outerFrac = totalStaff > 0 ? (presentNow / totalStaff) : 0.0;
-    final innerFrac = totalStaff > 0 ? (lateNow / totalStaff) : 0.0;
-
-    return DashboardCard(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.badge_outlined,
-                  size: 18,
-                  color: Color(0xFF2563EB),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Live Workforce',
-                  style: portalText(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: onViewAll,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Text(
-                    'View All',
-                    style: portalText(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < rows.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: rows[i].$4.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(rows[i].$1, size: 16, color: rows[i].$4),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  rows[i].$2,
-                                  style: portalText(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: PortalColors.muted,
-                                  ),
-                                ),
-                                Text(
-                                  '${rows[i].$3}',
-                                  style: portalText(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: PortalColors.heading,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              SizedBox(
-                width: 114,
-                height: 114,
-                child: CustomPaint(
-                  painter: _LiveWorkforceDualRingPainter(
-                    outerFraction: outerFrac,
-                    innerFraction: innerFrac,
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$totalStaff',
-                          style: portalText(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: PortalColors.heading,
-                            height: 1.1,
-                          ),
-                        ),
-                        Text(
-                          'TOTAL STAFF',
-                          style: portalText(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w700,
-                            color: PortalColors.muted,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LiveWorkforceDualRingPainter extends CustomPainter {
-  const _LiveWorkforceDualRingPainter({
-    required this.outerFraction,
-    required this.innerFraction,
-  });
-
-  final double outerFraction;
-  final double innerFraction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final outerR = size.width / 2 - 8;
-    final innerR = outerR - 11;
-    const outerW = 7.5;
-    const innerW = 7.0;
-
-    final outerTrack = Paint()
-      ..color = const Color(0xFFF1F5F9)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = outerW;
-    canvas.drawCircle(c, outerR, outerTrack);
-
-    final innerTrack = Paint()
-      ..color = const Color(0xFFF1F5F9)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = innerW;
-    canvas.drawCircle(c, innerR, innerTrack);
-
-    final greenSweep = (outerFraction.clamp(0.0, 1.0)) * math.pi * 2;
-    if (greenSweep > 0) {
-      final greenPaint = Paint()
-        ..color = const Color(0xFF00B67A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = outerW
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: outerR),
-        -math.pi / 2,
-        greenSweep,
-        false,
-        greenPaint,
-      );
-    }
-
-    final orangeSweep = (innerFraction.clamp(0.0, 1.0)) * math.pi * 2;
-    if (orangeSweep > 0) {
-      final orangePaint = Paint()
-        ..color = const Color(0xFFF59E0B)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = innerW
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: innerR),
-        -math.pi / 2,
-        -orangeSweep,
-        false,
-        orangePaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _LiveWorkforceDualRingPainter oldDelegate) =>
-      oldDelegate.outerFraction != outerFraction ||
-      oldDelegate.innerFraction != innerFraction;
-}
-
-class AdminExceptionsCard extends StatelessWidget {
-  const AdminExceptionsCard({
-    super.key,
-    required this.items,
-    this.onViewAll,
-    this.onItemTap,
-  });
-
-  final List<AdminExceptionItem> items;
-  final VoidCallback? onViewAll;
-  final ValueChanged<AdminExceptionItem>? onItemTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return DashboardCard(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.warning_amber_rounded,
-                  size: 18,
-                  color: Color(0xFFDC2626),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Attendance Exceptions',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: onViewAll,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Text(
-                    'View All',
-                    style: portalText(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: onItemTap == null ? null : () => onItemTap!(items[i]),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFF1F5F9)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: items[i].color.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          items[i].icon,
-                          size: 16,
-                          color: items[i].color,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          items[i].label,
-                          style: portalText(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: PortalColors.heading,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${items[i].count}',
-                        style: portalText(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: items[i].color,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: PortalColors.muted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class AdminPerformersAndStreaksCard extends StatefulWidget {
   const AdminPerformersAndStreaksCard({
     super.key,
@@ -1458,242 +1087,312 @@ class AdminDeptPerformanceCard extends StatelessWidget {
   final List<AdminDeptItem> items;
   final VoidCallback? onViewAll;
 
+  static const _rowH = 38.0;
+  static const _labelW = 76.0;
+
+  static Color tierColor(double pct) {
+    if (pct >= 75) return const Color(0xFF4DC884);
+    if (pct >= 55) return const Color(0xFFE7C034);
+    return const Color(0xFFE67625);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ranked = items
-        .where((e) => e.name.trim().toLowerCase() != 'marketing')
-        .toList()
-      ..sort((a, b) => b.percent.compareTo(a.percent));
+    final depts = [...items]..sort((a, b) => a.percent.compareTo(b.percent));
+    final maxStaff = depts.fold<int>(
+      1,
+      (m, d) => d.employeeCount > m ? d.employeeCount : m,
+    );
+    final chartH = depts.isEmpty ? 0.0 : depts.length * _rowH;
 
     return DashboardCard(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      padding: EdgeInsets.zero,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.apartment_rounded,
-                  size: 18,
-                  color: Color(0xFF2563EB),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Dept Performance',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.bar_chart_rounded,
+                    size: 17,
+                    color: Color(0xFF2563EB),
                   ),
                 ),
-              ),
-              InkWell(
-                onTap: onViewAll,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                const SizedBox(width: 10),
+                Expanded(
                   child: Text(
-                    'View All',
+                    'Dept & Staff Performance',
                     style: portalText(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF2563EB),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF111827),
                     ),
                   ),
                 ),
-              ),
-            ],
+                if (onViewAll != null)
+                  InkWell(
+                    onTap: onViewAll,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Text(
+                      'View All',
+                      style: portalText(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF2563EB),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          if (ranked.isEmpty)
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F3F6)),
+          if (depts.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 28),
-              child: Text(
-                'No department data',
-                style: portalText(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: PortalColors.muted,
+              child: Center(
+                child: Text(
+                  'No department data',
+                  style: portalText(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: PortalColors.muted,
+                  ),
                 ),
               ),
             )
-          else ...[
-            const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final gap = 6.0;
-                final w = (constraints.maxWidth - gap) / 2;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (var i = 0; i < ranked.length; i++)
-                      SizedBox(
-                        width: w,
-                        child: _DeptScoreTile(
-                          item: ranked[i],
-                          rank: i + 1,
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 10, 10, 12),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: chartH,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          child: Center(
+                            child: RotatedBox(
+                              quarterTurns: 3,
+                              child: Text(
+                                'Staff & Dept',
+                                style: portalText(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF6B7280),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
+                        SizedBox(
+                          width: _labelW,
+                          child: Column(
+                            children: [
+                              for (final d in depts)
+                                SizedBox(
+                                  height: _rowH,
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Text(
+                                        d.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.right,
+                                        style: portalText(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF374151),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: CustomPaint(
+                            size: Size.infinite,
+                            painter: _DeptBarChartPainter(
+                              depts: depts,
+                              maxStaff: maxStaff,
+                              rowH: _rowH,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 90),
+                    child: SizedBox(
+                      height: 18,
+                      child: LayoutBuilder(
+                        builder: (context, c) {
+                          // Same scale as painter: plotW = width - 36
+                          final plotW = math.max(1.0, c.maxWidth - 36);
+                          return Stack(
+                            children: [
+                              for (var pct = 0; pct <= 100; pct += 20)
+                                Positioned(
+                                  left: pct == 0
+                                      ? 0
+                                      : pct == 100
+                                          ? plotW - 28
+                                          : (pct / 100) * plotW - 12,
+                                  child: Text(
+                                    '$pct%',
+                                    style: portalText(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w500,
+                                      color: const Color(0xFF6B7280),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
-                  ],
-                );
-              },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 90),
+                    child: Text(
+                      'Performance (%)',
+                      textAlign: TextAlign.center,
+                      style: portalText(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF4B5563),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ],
         ],
       ),
     );
   }
 }
 
-class _DeptScoreTile extends StatelessWidget {
-  const _DeptScoreTile({
-    required this.item,
-    required this.rank,
+class _DeptBarChartPainter extends CustomPainter {
+  _DeptBarChartPainter({
+    required this.depts,
+    required this.maxStaff,
+    required this.rowH,
   });
 
-  final AdminDeptItem item;
-  final int rank;
-
-  @override
-  Widget build(BuildContext context) {
-    final frac = (item.percent / 100).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-      decoration: BoxDecoration(
-        color: item.color.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: item.color.withValues(alpha: 0.16)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: item.color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '#$rank',
-                  style: portalText(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w800,
-                    color: item.color,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Icon(
-                rank == 1 ? Icons.emoji_events_rounded : Icons.circle,
-                size: rank == 1 ? 11 : 4,
-                color: rank == 1
-                    ? const Color(0xFFF0A72E)
-                    : item.color.withValues(alpha: 0.45),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: 40,
-            height: 40,
-            child: CustomPaint(
-              painter: _DeptSoftRingPainter(
-                fraction: frac,
-                color: item.color,
-              ),
-              child: Center(
-                child: Text(
-                  '${item.percent.toStringAsFixed(0)}%',
-                  style: portalText(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: PortalColors.heading,
-                    height: 1,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            item.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: portalText(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: PortalColors.heading,
-            ),
-          ),
-          Text(
-            'attendance',
-            style: portalText(
-              fontSize: 8,
-              fontWeight: FontWeight.w500,
-              color: PortalColors.muted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DeptSoftRingPainter extends CustomPainter {
-  const _DeptSoftRingPainter({
-    required this.fraction,
-    required this.color,
-  });
-
-  final double fraction;
-  final Color color;
+  final List<AdminDeptItem> depts;
+  final int maxStaff;
+  final double rowH;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width / 2 - 3;
-    const stroke = 4.0;
-    final bg = Paint()
-      ..color = color.withValues(alpha: 0.12)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    final fg = Paint()
-      ..shader = SweepGradient(
-        startAngle: -math.pi / 2,
-        endAngle: 3 * math.pi / 2,
-        colors: [color.withValues(alpha: 0.55), color],
-        stops: const [0.0, 1.0],
-        transform: const GradientRotation(-math.pi / 2),
-      ).createShader(Rect.fromCircle(center: c, radius: r))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(c, r, bg);
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: r),
-      -math.pi / 2,
-      2 * math.pi * fraction,
-      false,
-      fg,
+    // Right pad only for % text — bar scale still 0→100 of (width - pad)
+    const rightPad = 36.0;
+    final plotW = math.max(1.0, size.width - rightPad);
+
+    final axisPaint = Paint()
+      ..color = const Color(0xFF94A3B8)
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(Offset.zero, Offset(0, size.height), axisPaint);
+    canvas.drawLine(
+      Offset(0, size.height),
+      Offset(plotW, size.height),
+      axisPaint,
     );
+
+    final gridPaint = Paint()
+      ..color = const Color(0xFFF1F5F9)
+      ..strokeWidth = 1;
+    for (var i = 1; i <= 5; i++) {
+      final x = plotW * (i / 5);
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+
+    for (var i = 0; i < depts.length; i++) {
+      final d = depts[i];
+      final pct = d.percent.clamp(0.0, 100.0);
+      final barW = plotW * (pct / 100.0); // exact 0% → 100%
+      final cy = i * rowH + rowH / 2;
+      final color = AdminDeptPerformanceCard.tierColor(pct);
+
+      final barH = 11.0;
+      final barRect = RRect.fromLTRBR(
+        0,
+        cy - barH / 2,
+        barW,
+        cy + barH / 2,
+        const Radius.circular(999),
+      );
+      canvas.drawRRect(barRect, Paint()..color = color);
+
+      final t = maxStaff <= 0
+          ? 0.5
+          : math.sqrt((d.employeeCount / maxStaff).clamp(0.0, 1.0));
+      final circleR = (15 + t * 10) / 2;
+      final cx = barW; // tip of bar = exact %
+
+      canvas.drawCircle(
+        Offset(cx, cy),
+        circleR + 2,
+        Paint()..color = Colors.white,
+      );
+      canvas.drawCircle(Offset(cx, cy), circleR, Paint()..color = color);
+
+      final empTp = TextPainter(
+        text: TextSpan(
+          text: '${d.employeeCount}',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      empTp.paint(
+        canvas,
+        Offset(cx - empTp.width / 2, cy - empTp.height / 2),
+      );
+
+      final pctTp = TextPainter(
+        text: TextSpan(
+          text: '${pct.toStringAsFixed(0)}%',
+          style: const TextStyle(
+            color: Color(0xFF111827),
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      pctTp.paint(
+        canvas,
+        Offset(cx + circleR + 5, cy - pctTp.height / 2),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _DeptSoftRingPainter oldDelegate) =>
-      oldDelegate.fraction != fraction || oldDelegate.color != color;
+  bool shouldRepaint(covariant _DeptBarChartPainter old) =>
+      old.depts != depts || old.maxStaff != maxStaff || old.rowH != rowH;
 }
 
 class AdminTrendCard extends StatefulWidget {
@@ -2258,7 +1957,7 @@ class _DetailPill extends StatelessWidget {
   }
 }
 
-class AdminHolidaysCard extends StatelessWidget {
+class AdminHolidaysCard extends StatefulWidget {
   const AdminHolidaysCard({
     super.key,
     required this.month,
@@ -2273,11 +1972,73 @@ class AdminHolidaysCard extends StatelessWidget {
   final VoidCallback? onViewCalendar;
 
   @override
+  State<AdminHolidaysCard> createState() => _AdminHolidaysCardState();
+}
+
+class _AdminHolidaysCardState extends State<AdminHolidaysCard> {
+  static const _selectColor = PortalColors.purpleNav;
+  static const _typeLegend = [
+    (Color(0xFFEE7D3D), 'Festival'),
+    (Color(0xFF1FA971), 'National'),
+    (Color(0xFF26204A), 'Company'),
+    (Color(0xFFE0499B), 'Restricted'),
+  ];
+  int? _selectedDay;
+
+  @override
+  void didUpdateWidget(covariant AdminHolidaysCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month != widget.month) {
+      _selectedDay = null;
+    }
+  }
+
+  List<AdminHolidayDot> _itemsForDay(int day) {
+    final seen = <String>{};
+    final items = <AdminHolidayDot>[];
+    for (final h in widget.holidayDots) {
+      if (h.day != day) continue;
+      final key = '${h.title}|${h.category}|${h.isEvent}';
+      if (!seen.add(key)) continue;
+      items.add(h);
+    }
+    return items;
+  }
+
+  List<AdminHolidayDot> get _uniqueMonthItems {
+    final seen = <String>{};
+    final items = <AdminHolidayDot>[];
+    for (final h in widget.holidayDots) {
+      final key = '${h.title}|${h.category}|${h.rangeLabel}|${h.isEvent}';
+      if (!seen.add(key)) continue;
+      items.add(h);
+    }
+    items.sort((a, b) => a.day.compareTo(b.day));
+    return items;
+  }
+
+  void _onDayTap(int day) {
+    setState(() => _selectedDay = _selectedDay == day ? null : day);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final month = widget.month;
+    final holidayDots = widget.holidayDots;
+    final now = DateTime.now();
+    final isCurrentMonth =
+        now.year == month.year && now.month == month.month;
+    final today = isCurrentMonth ? now.day : null;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final leading = DateTime(month.year, month.month, 1).weekday - 1;
-    final holidayDays = {for (final h in holidayDots) h.day};
+    final byDay = <int, AdminHolidayDot>{};
+    for (final h in holidayDots) {
+      byDay.putIfAbsent(h.day, () => h);
+    }
     final cellCount = ((leading + daysInMonth + 6) ~/ 7) * 7;
+    final unique = _uniqueMonthItems;
+    final selectedItems =
+        _selectedDay == null ? const <AdminHolidayDot>[] : _itemsForDay(_selectedDay!);
 
     return DashboardCard(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -2313,7 +2074,7 @@ class AdminHolidaysCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      monthLabel,
+                      widget.monthLabel,
                       style: portalText(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w500,
@@ -2324,7 +2085,7 @@ class AdminHolidaysCard extends StatelessWidget {
                 ),
               ),
               InkWell(
-                onTap: onViewCalendar,
+                onTap: widget.onViewCalendar,
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -2333,14 +2094,16 @@ class AdminHolidaysCard extends StatelessWidget {
                     style: portalText(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF2563EB),
+                      color: _selectColor,
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          const Divider(height: 1, thickness: 1, color: PortalColors.border),
+          const SizedBox(height: 12),
           Row(
             children: [
               for (final d in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
@@ -2374,93 +2137,310 @@ class AdminHolidaysCard extends StatelessWidget {
               if (dayNum < 1 || dayNum > daysInMonth) {
                 return const SizedBox.shrink();
               }
-              final isHoliday = holidayDays.contains(dayNum);
-              if (isHoliday) {
-                return Center(
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFED7AA),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '$dayNum',
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFFC2410C),
+              final item = byDay[dayNum];
+              final isMarked = item != null;
+              final isSelected = _selectedDay == dayNum;
+              final isToday = today == dayNum;
+              final markColor = item?.color ?? const Color(0xFFF97316);
+              final shortName = item?.title.split(RegExp(r'\s+')).first;
+
+              return InkWell(
+                onTap: () => _onDayTap(dayNum),
+                borderRadius: BorderRadius.circular(6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? _selectColor
+                              : isMarked
+                                  ? markColor.withValues(alpha: 0.18)
+                                  : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: !isSelected && isToday
+                              ? Border.all(color: _selectColor, width: 1.5)
+                              : null,
+                        ),
+                        child: Text(
+                          '$dayNum',
+                          style: portalText(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isSelected
+                                ? Colors.white
+                                : isMarked
+                                    ? markColor
+                                    : isToday
+                                        ? _selectColor
+                                        : PortalColors.heading,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              }
-              return Center(
-                child: Text(
-                  '$dayNum',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: PortalColors.heading,
+                      if (isMarked && shortName != null) ...[
+                        const SizedBox(height: 1),
+                        SizedBox(
+                          width: 36,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 2,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: markColor,
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Expanded(
+                                child: Text(
+                                  shortName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: portalText(
+                                    fontSize: 7,
+                                    fontWeight: FontWeight.w700,
+                                    color: markColor,
+                                    height: 1,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               );
             },
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.push_pin_outlined,
-                      size: 14,
-                      color: PortalColors.muted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      holidayDots.isEmpty
-                          ? 'No events/holidays scheduled'
-                          : '${holidayDots.length} holiday(s) this month',
-                      style: portalText(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w500,
-                        color: PortalColors.muted,
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: _selectedDay == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      decoration: BoxDecoration(
+                        color: PortalColors.brandTint,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: PortalColors.brand.withValues(alpha: 0.18),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            today == _selectedDay
+                                ? 'Today · Day $_selectedDay'
+                                : 'Day $_selectedDay',
+                            style: portalText(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: PortalColors.heading,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (selectedItems.isEmpty)
+                            Text(
+                              'No holiday or event on this day',
+                              style: portalText(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: PortalColors.muted,
+                              ),
+                            )
+                          else
+                            for (final item in selectedItems)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 4),
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: item.color,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.title,
+                                            style: portalText(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: PortalColors.heading,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            [
+                                              item.category,
+                                              if (item.rangeLabel.isNotEmpty)
+                                                item.rangeLabel,
+                                            ].join(' · '),
+                                            style: portalText(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: PortalColors.muted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
+          ),
+          if (unique.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'This month',
+                style: portalText(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: PortalColors.heading,
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final item in unique)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  onTap: () => _onDayTap(item.day),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                    decoration: BoxDecoration(
+                      color: _selectedDay == item.day
+                          ? _selectColor.withValues(alpha: 0.08)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _selectedDay == item.day
+                            ? _selectColor.withValues(alpha: 0.35)
+                            : PortalColors.border,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: item.color.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Text(
+                            '${item.day}',
+                            style: portalText(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: item.color,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                style: portalText(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: PortalColors.heading,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                [
+                                  item.category,
+                                  if (item.rangeLabel.isNotEmpty)
+                                    item.rangeLabel,
+                                ].join(' · '),
+                                style: portalText(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: PortalColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          item.isEvent
+                              ? Icons.celebration_outlined
+                              : Icons.beach_access_outlined,
+                          size: 16,
+                          color: item.color,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              for (final item in _typeLegend)
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF97316),
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: item.$1,
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 5),
                     Text(
-                      'Holiday',
+                      item.$2.toUpperCase(),
                       style: portalText(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: PortalColors.muted,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: PortalColors.secondaryText,
+                        letterSpacing: 0.2,
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+            ],
           ),
         ],
       ),

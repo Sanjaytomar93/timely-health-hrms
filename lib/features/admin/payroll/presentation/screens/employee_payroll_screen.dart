@@ -66,7 +66,7 @@ class _EmployeePayrollScreenState extends State<EmployeePayrollScreen> {
   late String _monthFilter;
   String _deptFilter = 'All Departments';
   String _desigFilter = 'All Designations';
-  String _statusFilter = 'ALL';
+  String _statusFilter = 'ACTIVE';
 
   late final List<String> _months;
 

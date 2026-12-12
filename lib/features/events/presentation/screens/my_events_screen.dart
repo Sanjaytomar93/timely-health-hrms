@@ -172,6 +172,7 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
         backgroundColor: PortalColors.background,
         body: PortalSafeArea(
           bottom: false,
+          statusBarColor: PortalColors.brand,
           child: Column(
             children: [
               _MyEventsTopBar(

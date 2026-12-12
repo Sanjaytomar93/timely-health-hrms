@@ -55,6 +55,8 @@ class OpShellNavigator {
       case AppRoutes.opAccounts:
       case AppRoutes.opRetailPharmacy:
         return 9;
+      case AppRoutes.opCashReconciliation:
+        return 10;
       case AppRoutes.opDashboard:
       case AppRoutes.opManagement:
       default:

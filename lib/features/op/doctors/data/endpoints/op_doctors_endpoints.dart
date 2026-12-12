@@ -14,6 +14,18 @@ class OpDoctorsEndpoints {
         .toString();
   }
 
+  /// Add Customer — Select Doctor (OP only)
+  static String getAllDoctorsForOp({int page = 1, int limit = 100}) {
+    return Uri.parse('$_base/doctors/getalldoctorsforop')
+        .replace(
+          queryParameters: {
+            'page': '$page',
+            'limit': '$limit',
+          },
+        )
+        .toString();
+  }
+
   static String addDoctor() => '$_base/doctors/adddoctor';
 
   static String updateDoctor(String id) => '$_base/doctors/updatedoctor/$id';

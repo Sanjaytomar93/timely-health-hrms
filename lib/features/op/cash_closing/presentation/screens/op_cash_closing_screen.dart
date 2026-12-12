@@ -8,7 +8,10 @@ import 'package:timelay_health/features/notifications/presentation/widgets/top_n
 import 'package:timelay_health/features/op/cash_closing/data/datasources/op_cash_closing_remote_datasource.dart';
 import 'package:timelay_health/features/op/cash_closing/presentation/widgets/op_cash_closing_confirm_dialog.dart';
 import 'package:timelay_health/features/op/cash_closing/presentation/widgets/op_denomination_sheet.dart';
+import 'package:timelay_health/features/op/revenue/data/datasources/op_revenue_remote_datasource.dart';
 import 'package:timelay_health/features/op/revenue/data/models/op_revenue_analytics_api_response.dart';
+import 'package:timelay_health/features/op/revenue/data/repositories/op_revenue_targets_repository.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 class OpCashClosingScreen extends StatefulWidget {
   const OpCashClosingScreen({
@@ -27,12 +30,14 @@ class OpCashClosingScreen extends StatefulWidget {
 class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
   late final OpCashClosingRemoteDataSource _remoteDataSource =
       widget.remoteDataSource ?? OpCashClosingRemoteDataSource();
+  final OpRevenueRemoteDataSource _revenueDataSource =
+      OpRevenueRemoteDataSource();
 
   String _selectedDay = 'today';
-  bool _isLoading = false;
+  bool _isLoading = true;
   String? _errorMessage;
 
-  final int _targetAmount = 0;
+  int _targetAmount = 0;
 
   int _retailCash = 0;
   Map<int, int> _retailDenominations = {};
@@ -40,7 +45,16 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
   int _retailDue = 0;
   int _retailFootfall = 0;
   String? _submittedByEmployee;
-  bool _isSaved = false;
+
+  // ---- Lock / save flags (parity with React RetailPharmacyAnalytics) ----
+  // Pharmacy Cash/Online/Footfall lock after pharmacy save.
+  bool _retailSaved = false;
+  // Clinic / Lab lock only after THEIR denomination save — not with pharmacy.
+  bool _clinicSavedOnServer = false;
+  bool _labSavedOnServer = false;
+  // Local clinic/lab edit after load/save → Save button again (React `ci.dirty`).
+  bool _clDirty = false;
+  bool _isSaving = false;
 
   int _clinicCash = 0;
   Map<int, int> _clinicDenominations = {};
@@ -49,6 +63,22 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
   Map<int, int> _labDenominations = {};
 
   int get _retailTotal => _retailCash + _retailOnline;
+
+  // Clinic editable until saved; then view-only denomination (unless dirty).
+  bool get _clinicLocked => _clinicSavedOnServer && !_clDirty;
+
+  // Lab editable until saved; then view-only denomination (unless dirty).
+  bool get _labLocked => _labSavedOnServer && !_clDirty;
+
+  bool get _hasPharmacyEntry =>
+      _retailCash > 0 || _retailOnline > 0 || _retailFootfall > 0;
+
+  // "Saved" button when pharmacy saved, or clinic/lab saved with no unsaved pharmacy.
+  bool get _rowSaved {
+    final pharmacyUnsaved = !_retailSaved && _hasPharmacyEntry;
+    final clSaved = _clinicSavedOnServer || _labSavedOnServer;
+    return (_retailSaved || (clSaved && !pharmacyUnsaved)) && !_clDirty;
+  }
 
   @override
   void initState() {
@@ -63,6 +93,27 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     return '$y-$m-$day';
   }
 
+  Future<void> _ensureTargetsLoaded() async {
+    if (OpRevenueTargetsRepository.instance.rawTargets.isNotEmpty) return;
+    try {
+      final res = await _revenueDataSource.fetchRevenueTargets();
+      if (res.success && res.targets.isNotEmpty) {
+        OpRevenueTargetsRepository.instance.updateFromApi(res.targets);
+      }
+    } catch (e) {
+      debugPrint('Error loading revenue targets for cash closing: $e');
+    }
+  }
+
+  void _refreshTargetAmount() {
+    final date = _activeDate;
+    final tg = OpRevenueTargetsRepository.instance.getTargetsForRange(
+      date,
+      date,
+    );
+    _targetAmount = tg.tpTarget.round();
+  }
+
   Future<void> _loadAnalytics() async {
     setState(() {
       _isLoading = true;
@@ -70,6 +121,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     });
 
     try {
+      await _ensureTargetsLoaded();
       final date = _formatApiDate(_activeDate);
       final res = await _remoteDataSource.fetchRevenueAnalytics(
         from: date,
@@ -78,6 +130,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
       if (!mounted) return;
       setState(() {
         _applyResponse(res);
+        _refreshTargetAmount();
         _isLoading = false;
       });
     } catch (e, st) {
@@ -112,11 +165,14 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     _retailDue = retail.due.round();
     _retailFootfall = retail.footFall.round();
 
-    // Only treat the day as saved when actual closing amounts exist;
-    // backend may return a default savedBy like "Admin" on unsaved days.
+    // Pharmacy lock is independent of clinic/lab (same as React `isSaved`).
+    _retailSaved = !res.isRetailZero;
+    _clinicSavedOnServer = _clinicDenominations.isNotEmpty;
+    _labSavedOnServer = _labDenominations.isNotEmpty;
+    _clDirty = false;
+
     final hasSavedAmounts =
-        !res.isRetailZero || _clinicCash > 0 || _labCash > 0;
-    _isSaved = hasSavedAmounts;
+        _retailSaved || _clinicSavedOnServer || _labSavedOnServer;
     _submittedByEmployee =
         (hasSavedAmounts && savedBy != null && savedBy.isNotEmpty)
             ? savedBy
@@ -181,7 +237,10 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
       _labCash = 0;
       _labDenominations = {};
       _submittedByEmployee = null;
-      _isSaved = false;
+      _retailSaved = false;
+      _clinicSavedOnServer = false;
+      _labSavedOnServer = false;
+      _clDirty = false;
     });
     _loadAnalytics();
   }
@@ -190,6 +249,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     required String title,
     required Map<int, int> currentCounts,
     required void Function(int total, Map<int, int> counts) onSaved,
+    bool readOnly = false,
   }) {
     HapticFeedback.lightImpact();
     showDialog<void>(
@@ -202,7 +262,9 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
           departmentTitle: title,
           dateText: _formattedDate,
           initialCounts: currentCounts,
+          readOnly: readOnly,
           onSave: (counts) {
+            if (readOnly) return;
             int total = 0;
             for (final entry in counts.entries) {
               total += entry.key * entry.value;
@@ -293,8 +355,19 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     );
   }
 
+  void _onSavePressed() {
+    if (_rowSaved || _isSaving) return;
+    // Pharmacy entry → confirm ("cannot edit later"); else clinic/lab-only save.
+    final pharmacyHasEntry = !_retailSaved && _hasPharmacyEntry;
+    if (pharmacyHasEntry) {
+      _openSaveConfirmationDialog();
+    } else {
+      _onSaveRetail(markRetailSaved: false);
+    }
+  }
+
   void _openSaveConfirmationDialog() {
-    if (_isSaved) return;
+    if (_retailSaved) return;
     HapticFeedback.lightImpact();
     showDialog<void>(
       context: context,
@@ -312,36 +385,104 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
           clinicDenominations: _clinicDenominations,
           labDenominations: _labDenominations,
           retailDenominations: _retailDenominations,
-          onConfirm: _onSaveRetail,
+          onConfirm: () => _onSaveRetail(markRetailSaved: true),
         ),
       ),
     );
   }
 
-  void _onSaveRetail() {
-    if (_isSaved) return;
+  List<Map<String, num>> _denomsToPayload(Map<int, int> dens) {
+    final keys = dens.keys.toList()..sort((a, b) => b.compareTo(a));
+    return [
+      for (final note in keys)
+        if ((dens[note] ?? 0) > 0)
+          {
+            'denomination': note,
+            'qty': dens[note]!,
+            'amount': note * dens[note]!,
+          },
+    ];
+  }
+
+  Future<void> _onSaveRetail({required bool markRetailSaved}) async {
+    if (_isSaving) return;
+    if (markRetailSaved && _retailSaved) return;
+    if (!markRetailSaved && !_clDirty && _clinicSavedOnServer && _labSavedOnServer) {
+      return;
+    }
     HapticFeedback.mediumImpact();
-    setState(() {
-      final empName = AuthSession.currentEmployee?.name.trim();
-      _submittedByEmployee =
-          (empName != null && empName.isNotEmpty) ? empName : 'Self';
-      _isSaved = true;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Cash closing details saved successfully!',
-          style: portalText(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
+
+    final empName = AuthSession.currentEmployee?.name.trim();
+    final savedBy =
+        (empName != null && empName.isNotEmpty) ? empName : 'Admin';
+    final date = _formatApiDate(_activeDate);
+    final retailTotal = _retailTotal;
+
+    setState(() => _isSaving = true);
+
+    try {
+      await _remoteDataSource.saveBankCredit(
+        fromDate: date,
+        toDate: date,
+        rowKey: date,
+        grandTotal: retailTotal,
+        clinicCashReceived: _clinicCash,
+        labCashReceived: _labCash,
+        savedBy: savedBy,
+        retailCash: _retailCash,
+        retailOnline: _retailOnline,
+        retailFootFall: _retailFootfall,
+        retailTotal: retailTotal,
+        cashDenominations: _denomsToPayload(_retailDenominations),
+        clinicCashDenominations: _denomsToPayload(_clinicDenominations),
+        labCashDenominations: _denomsToPayload(_labDenominations),
+      );
+      if (!mounted) return;
+      setState(() {
+        _submittedByEmployee = savedBy;
+        if (markRetailSaved) _retailSaved = true;
+        _clinicSavedOnServer = _clinicDenominations.isNotEmpty;
+        _labSavedOnServer = _labDenominations.isNotEmpty;
+        _clDirty = false;
+        _isSaving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            markRetailSaved
+                ? 'Cash closing details saved successfully!'
+                : 'Clinic / Lab cash saved!',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
           ),
+          backgroundColor: PortalColors.brand,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
         ),
-        backgroundColor: PortalColors.brand,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+      );
+    } catch (e) {
+      debugPrint('Error saving cash closing: $e');
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to save cash closing. Please try again.',
+            style: portalText(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   @override
@@ -367,12 +508,8 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                     _buildErrorBanner(),
                   ],
                   if (_isLoading) ...[
-                    const SizedBox(height: 48),
-                    const Center(
-                      child: CircularProgressIndicator(
-                        color: PortalColors.brand,
-                      ),
-                    ),
+                    const SizedBox(height: 14),
+                    const OpCashClosingShimmer(),
                   ] else ...[
                     const SizedBox(height: 14),
                     _buildRetailPharmacySummaryCard(total: total),
@@ -430,29 +567,20 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
 
   Widget _buildStickyHeader() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.97),
-        border: const Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 12,
-            offset: Offset(0, 2),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
           GestureDetector(
             onTap: widget.onMenuTap,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: PortalColors.brandTint,
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -462,7 +590,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,19 +598,18 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 Text(
                   'Cash Closing',
                   style: portalText(
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+                    color: Colors.white,
                     height: 1.15,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
                   'Daily accounts & reconciliation',
                   style: portalText(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
@@ -542,7 +669,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
         padding: const EdgeInsets.symmetric(vertical: 11),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? PortalColors.brand : Colors.transparent,
+          color: selected ? const Color(0xFF26204A) : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
@@ -558,9 +685,35 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
   }
 
   Widget _buildRetailPharmacySummaryCard({required int total}) {
-    final targetMet = _targetAmount > 0 && total >= _targetAmount;
+    final hasTarget = _targetAmount > 0;
+    final targetMet = hasTarget && total >= _targetAmount;
+    final isSurplus = hasTarget && total > _targetAmount;
     final totalColor =
         targetMet ? const Color(0xFF059669) : const Color(0xFFDC2626);
+    final shortfallColor =
+        isSurplus ? const Color(0xFF059669) : const Color(0xFFDC2626);
+    final diff = total - _targetAmount;
+    final pct = hasTarget ? ((total / _targetAmount) * 100).round() : 0;
+    final shortfallPct = hasTarget ? (pct - 100) : 0;
+    final progress = hasTarget
+        ? (total / _targetAmount).clamp(0.0, 1.0)
+        : 0.0;
+    final targetLabel =
+        _selectedDay == 'yesterday' ? "YESTERDAY'S TARGET" : "TODAY'S TARGET";
+    final shortfallBadge = !hasTarget
+        ? 'No target'
+        : isSurplus
+            ? '+$shortfallPct%'
+            : targetMet
+                ? '0%'
+                : '$shortfallPct%';
+    final shortfallText = !hasTarget
+        ? 'No target set'
+        : isSurplus
+            ? '+₹${_formatCurrency(diff)} surplus ($shortfallPct%)'
+            : targetMet
+                ? 'Target Met'
+                : '-₹${_formatCurrency(diff.abs())} short ($shortfallPct%)';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -687,6 +840,80 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
             amountText: '₹${_formatCurrency(_retailDue)}',
             amountColor: const Color(0xFFDC2626),
           ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                targetLabel,
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: PortalColors.muted,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                'SHORTFALL',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: shortfallColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '₹${_formatCurrency(total)} / ₹${_formatCurrency(_targetAmount)}',
+                style: portalText(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: PortalColors.heading,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                shortfallBadge,
+                style: portalText(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: shortfallColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Container(
+              height: 5,
+              color: const Color(0xFFF1F5F9),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: progress,
+                child: Container(
+                  color: isSurplus || targetMet
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFFDC2626),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            shortfallText,
+            style: portalText(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: shortfallColor,
+            ),
+          ),
         ],
       ),
     );
@@ -746,7 +973,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: PortalColors.brand,
+        color: const Color(0xFF26204A),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -836,17 +1063,25 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 child: _buildDepartmentCashTile(
                   title: 'CLINIC',
                   titleColor: const Color(0xFF2563EB),
-                  bgColor: const Color(0xFFF5F8FF),
-                  borderColor: const Color(0xFFDBEAFE),
+                  bgColor: _clinicLocked
+                      ? const Color(0xFFF1F5F9)
+                      : const Color(0xFFF5F8FF),
+                  borderColor: _clinicLocked
+                      ? const Color(0xFFE2E8F0)
+                      : const Color(0xFFDBEAFE),
                   value: _clinicCash,
+                  locked: _clinicLocked,
                   onTap: () {
                     _openDenominationSheet(
                       title: 'Clinic',
                       currentCounts: _clinicDenominations,
+                      readOnly: _clinicLocked,
                       onSaved: (tot, counts) {
+                        if (_clinicLocked) return;
                         setState(() {
                           _clinicCash = tot;
                           _clinicDenominations = counts;
+                          _clDirty = true;
                         });
                       },
                     );
@@ -858,17 +1093,25 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 child: _buildDepartmentCashTile(
                   title: 'LAB',
                   titleColor: const Color(0xFF9333EA),
-                  bgColor: const Color(0xFFFAF5FF),
-                  borderColor: const Color(0xFFF3E8FF),
+                  bgColor: _labLocked
+                      ? const Color(0xFFF1F5F9)
+                      : const Color(0xFFFAF5FF),
+                  borderColor: _labLocked
+                      ? const Color(0xFFE2E8F0)
+                      : const Color(0xFFF3E8FF),
                   value: _labCash,
+                  locked: _labLocked,
                   onTap: () {
                     _openDenominationSheet(
                       title: 'Lab',
                       currentCounts: _labDenominations,
+                      readOnly: _labLocked,
                       onSaved: (tot, counts) {
+                        if (_labLocked) return;
                         setState(() {
                           _labCash = tot;
                           _labDenominations = counts;
+                          _clDirty = true;
                         });
                       },
                     );
@@ -891,7 +1134,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
               ),
               const Spacer(),
               Text(
-                'Breakdown',
+                _retailSaved ? 'View only' : 'Breakdown',
                 style: portalText(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
@@ -907,11 +1150,14 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 child: _buildBreakdownPill(
                   label: 'Cash',
                   value: '$_retailCash',
+                  locked: _retailSaved,
                   onTap: () {
                     _openDenominationSheet(
                       title: 'Retail Pharmacy',
                       currentCounts: _retailDenominations,
+                      readOnly: _retailSaved,
                       onSaved: (tot, counts) {
+                        if (_retailSaved) return;
                         setState(() {
                           _retailCash = tot;
                           _retailDenominations = counts;
@@ -926,14 +1172,17 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 child: _buildBreakdownPill(
                   label: 'Online',
                   value: '$_retailOnline',
-                  onTap: () {
-                    _showDirectNumberDialog(
-                      title: 'Online',
-                      initialValue: _retailOnline,
-                      onValueSubmitted: (val) =>
-                          setState(() => _retailOnline = val),
-                    );
-                  },
+                  locked: _retailSaved,
+                  onTap: _retailSaved
+                      ? null
+                      : () {
+                          _showDirectNumberDialog(
+                            title: 'Online',
+                            initialValue: _retailOnline,
+                            onValueSubmitted: (val) =>
+                                setState(() => _retailOnline = val),
+                          );
+                        },
                 ),
               ),
             ],
@@ -956,14 +1205,17 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                 child: _buildBreakdownPill(
                   label: 'Footfall',
                   value: '$_retailFootfall',
-                  onTap: () {
-                    _showDirectNumberDialog(
-                      title: 'Footfall',
-                      initialValue: _retailFootfall,
-                      onValueSubmitted: (val) =>
-                          setState(() => _retailFootfall = val),
-                    );
-                  },
+                  locked: _retailSaved,
+                  onTap: _retailSaved
+                      ? null
+                      : () {
+                          _showDirectNumberDialog(
+                            title: 'Footfall',
+                            initialValue: _retailFootfall,
+                            onValueSubmitted: (val) =>
+                                setState(() => _retailFootfall = val),
+                          );
+                        },
                 ),
               ),
             ],
@@ -1009,6 +1261,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     required Color borderColor,
     required int value,
     required VoidCallback onTap,
+    bool locked = false,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -1022,14 +1275,26 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: portalText(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
-                color: titleColor,
-              ),
+            Row(
+              children: [
+                Text(
+                  title,
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                    color: titleColor,
+                  ),
+                ),
+                if (locked) ...[
+                  const Spacer(),
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 14,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ],
+              ],
             ),
             const SizedBox(height: 8),
             Row(
@@ -1048,7 +1313,9 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
                   style: portalText(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+                    color: locked
+                        ? const Color(0xFF92400E)
+                        : PortalColors.heading,
                   ),
                 ),
               ],
@@ -1063,17 +1330,25 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     required String label,
     required String value,
     VoidCallback? onTap,
+    bool locked = false,
     Color backgroundColor = const Color(0xFFF8FAFC),
     Color borderColor = const Color(0xFFE2E8F0),
     Color labelColor = const Color(0xFF64748B),
     Color valueColor = const Color(0xFF0F172A),
   }) {
+    final effectiveBg =
+        locked ? const Color(0xFFF1F5F9) : backgroundColor;
+    final effectiveBorder =
+        locked ? const Color(0xFFE2E8F0) : borderColor;
+    final effectiveValueColor =
+        locked ? const Color(0xFF64748B) : valueColor;
+
     final child = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: effectiveBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: effectiveBorder),
       ),
       child: Row(
         children: [
@@ -1085,13 +1360,21 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
               color: labelColor,
             ),
           ),
+          if (locked) ...[
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.lock_outline_rounded,
+              size: 13,
+              color: Color(0xFF94A3B8),
+            ),
+          ],
           const Spacer(),
           Text(
             value,
             style: portalText(
               fontSize: 14,
               fontWeight: FontWeight.w800,
-              color: valueColor,
+              color: effectiveValueColor,
             ),
           ),
         ],
@@ -1102,7 +1385,7 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
   }
 
   Widget _buildBottomActionButton() {
-    if (_isSaved) {
+    if (_rowSaved) {
       return Container(
         height: 48,
         decoration: BoxDecoration(
@@ -1130,23 +1413,33 @@ class _OpCashClosingScreenState extends State<OpCashClosingScreen> {
     return SizedBox(
       height: 48,
       child: ElevatedButton(
-        onPressed: _openSaveConfirmationDialog,
+        onPressed: _isSaving ? null : _onSavePressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: PortalColors.brand,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: PortalColors.brand.withValues(alpha: 0.7),
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: Text(
-          'Save',
-          style: portalText(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
+        child: _isSaving
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: Colors.white,
+                ),
+              )
+            : Text(
+                'Save',
+                style: portalText(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
       ),
     );
   }

@@ -10,12 +10,15 @@ class OpDenominationSheet extends StatefulWidget {
     required this.initialCounts,
     required this.onSave,
     this.dateText,
+    this.readOnly = false,
   });
 
   final String departmentTitle;
   final Map<int, int> initialCounts;
   final ValueChanged<Map<int, int>> onSave;
   final String? dateText;
+  /// View-only after save (React CashDenominationPopup `readOnly`).
+  final bool readOnly;
 
   static const List<int> notes = [500, 200, 100, 50, 20, 10, 5, 2, 1];
 
@@ -90,9 +93,16 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.86;
-    final subtitle = (widget.dateText != null && widget.dateText!.isNotEmpty)
-        ? 'Entry for ${widget.departmentTitle} · ${widget.dateText}'
-        : 'Entry for ${widget.departmentTitle}';
+    final String subtitle;
+    if (widget.readOnly) {
+      subtitle = (widget.dateText != null && widget.dateText!.isNotEmpty)
+          ? 'Breakdown for ${widget.departmentTitle} · ${widget.dateText}'
+          : 'Denomination breakdown';
+    } else {
+      subtitle = (widget.dateText != null && widget.dateText!.isNotEmpty)
+          ? 'Entry for ${widget.departmentTitle} · ${widget.dateText}'
+          : 'Entry for ${widget.departmentTitle}';
+    }
 
     return Material(
       color: Colors.white,
@@ -180,13 +190,40 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Cash Denomination',
-                  style: portalText(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Cash Denomination',
+                        style: portalText(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (widget.readOnly) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'View Only',
+                          style: portalText(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -317,6 +354,8 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
                   height: 36,
                   child: TextField(
                     controller: _controllers[note],
+                    enabled: !widget.readOnly,
+                    readOnly: widget.readOnly,
                     keyboardType: TextInputType.number,
                     textAlign: TextAlign.center,
                     style: portalText(
@@ -336,7 +375,9 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
                         color: const Color(0xFF94A3B8),
                       ),
                       contentPadding: EdgeInsets.zero,
-                      fillColor: Colors.white,
+                      fillColor: widget.readOnly
+                          ? const Color(0xFFF1F5F9)
+                          : Colors.white,
                       filled: true,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -346,6 +387,10 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
                       ),
+                      disabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(
@@ -354,7 +399,9 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
                         ),
                       ),
                     ),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: widget.readOnly
+                        ? null
+                        : (_) => setState(() {}),
                   ),
                 ),
               ),
@@ -423,66 +470,100 @@ class _OpDenominationSheetState extends State<OpDenominationSheet> {
         color: Colors.white,
         border: Border(top: BorderSide(color: PortalColors.border)),
       ),
-      child: Row(
-        children: [
-          OutlinedButton(
-            onPressed: _onClearTap,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: PortalColors.red,
-              side: const BorderSide(color: Color(0xFFE2E8F0)),
-              minimumSize: const Size(84, 44),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: Text(
-              'Clear',
-              style: portalText(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: PortalColors.red,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: SizedBox(
-              height: 44,
-              child: ElevatedButton.icon(
-                onPressed: _onSaveTap,
-                icon: const Icon(
-                  Icons.check_circle_outline_rounded,
-                  size: 17,
-                ),
-                label: Text(
-                  'Apply ₹${_formatCurrency(_totalAmount)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+      child: widget.readOnly
+          ? Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                height: 44,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  label: Text(
+                    'Close',
+                    style: portalText(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: PortalColors.brand,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: PortalColors.brand,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
               ),
+            )
+          : Row(
+              children: [
+                OutlinedButton(
+                  onPressed: _onClearTap,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: PortalColors.red,
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
+                    minimumSize: const Size(84, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text(
+                    'Clear',
+                    style: portalText(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: PortalColors.red,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      onPressed: _onSaveTap,
+                      icon: const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 17,
+                      ),
+                      label: Text(
+                        'Apply ₹${_formatCurrency(_totalAmount)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: PortalColors.brand,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }

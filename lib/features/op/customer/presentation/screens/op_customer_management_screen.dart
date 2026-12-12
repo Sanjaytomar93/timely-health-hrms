@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/customer/data/datasources/op_customer_remote_datasource.dart';
 import 'package:timelay_health/features/op/customer/data/models/op_customer_contacts_response.dart';
 import 'package:timelay_health/features/op/customer/presentation/models/op_customer_ui.dart';
@@ -13,6 +14,7 @@ import 'package:timelay_health/features/op/shared/utils/op_csv_delivery.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/screens/op_shell_navigator.dart';
 import 'package:timelay_health/features/op/customer/presentation/screens/op_customer_booking_screen.dart';
 import 'package:timelay_health/features/op/customer/presentation/widgets/op_payment_qr_upload_field.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 class OpCustomerManagementScreen extends StatefulWidget {
   const OpCustomerManagementScreen({super.key});
@@ -36,7 +38,7 @@ class _OpCustomerManagementScreenState
   OpCustomerContactStats _customerStats = const OpCustomerContactStats();
   OpCustomerContactStats _doctorStats = const OpCustomerContactStats();
   Timer? _searchDebounce;
-  bool _isLoading = false;
+  bool _isLoading = true;
   bool _isLoadingMore = false;
   final Set<String> _updatingStatusIds = <String>{};
   int _requestId = 0;
@@ -50,8 +52,8 @@ class _OpCustomerManagementScreenState
   @override
   void initState() {
     super.initState();
-    _customers = List.of(OpCustomerMgmtData.demoCustomers);
-    _doctors = List.of(OpCustomerMgmtData.demoDoctors);
+    _customers = const [];
+    _doctors = const [];
     _scrollController.addListener(_onScroll);
     _loadReferrals();
   }
@@ -4019,20 +4021,14 @@ class _OpCustomerManagementScreenState
       backgroundColor: const Color(0xFFF6F8FC),
       body: PortalSafeArea(
         bottom: false,
-        statusBarColor: Colors.white,
+        statusBarColor: const Color(0xFF26204A),
         child: Column(
           children: [
             _buildTopAppBar(),
-            if (_isLoading)
-              const LinearProgressIndicator(
-                minHeight: 2.5,
-                color: Color(0xFF26204A),
-                backgroundColor: Color(0xFFE2E8F0),
-              ),
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF26204A),
-                onRefresh: () => _loadReferrals(showLoading: false),
+                onRefresh: () => _loadReferrals(showLoading: true),
                 child: ListView(
                   controller: _scrollController,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -4053,7 +4049,9 @@ class _OpCustomerManagementScreenState
                           : filteredDoctors.length,
                     ),
                     const SizedBox(height: 12),
-                    if (_selectedTab == 0) ...[
+                    if (_isLoading)
+                      const OpCustomerMgmtShimmer()
+                    else if (_selectedTab == 0) ...[
                       for (final customer in filteredCustomers) ...[
                         _buildCustomerCard(customer),
                         const SizedBox(height: 12),
@@ -4071,14 +4069,11 @@ class _OpCustomerManagementScreenState
                     if (_hasMoreReferrals) ...[
                       const SizedBox(height: 4),
                       if (_isLoadingMore)
-                        const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(12),
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: OpCardListShimmer(
+                            itemCount: 1,
+                            padding: EdgeInsets.zero,
                           ),
                         ),
                     ],
@@ -4094,14 +4089,12 @@ class _OpCustomerManagementScreenState
 
   Widget _buildTopAppBar() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.98),
-        border: const Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
-          const SizedBox(width: 2),
           GestureDetector(
             onTap: () => Scaffold.maybeOf(context)?.openDrawer(),
             behavior: HitTestBehavior.opaque,
@@ -4110,9 +4103,8 @@ class _OpCustomerManagementScreenState
               height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: PortalColors.brandTint,
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: SvgPicture.asset(
                 'assets/icons/top_bar/ic_top_menu.svg',
@@ -4127,64 +4119,32 @@ class _OpCustomerManagementScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _selectedTab == 0 ? 'Customers' : 'Doctors',
+                  _selectedTab == 0
+                      ? 'Customer Management'
+                      : 'Doctor Referrals',
                   style: portalText(
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF1E1B4B),
+                    color: Colors.white,
                     height: 1.15,
                   ),
                 ),
                 Text(
-                  'Healthcare Partner Portal',
+                  _selectedTab == 0
+                      ? 'Manage referral customers'
+                      : 'Manage referral doctors',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
             ),
           ),
-          _buildHeaderNotificationIcon(),
+          const TopNotificationButton(),
         ],
       ),
-    );
-  }
-
-  Widget _buildHeaderNotificationIcon() {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: const Icon(
-            Icons.notifications_none_rounded,
-            size: 17,
-            color: Color(0xFF64748B),
-          ),
-        ),
-        Positioned(
-          right: 7,
-          top: 7,
-          child: Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF43F5E),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 1.2),
-            ),
-          ),
-        ),
-      ],
     );
   }
 

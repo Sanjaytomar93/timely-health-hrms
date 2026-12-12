@@ -86,6 +86,7 @@ class OpRevenueAnalyticsRow {
     this.cashDiff,
     this.cashStatus,
     this.savedBy,
+    this.reconciledBy,
     this.clinicCashReceived,
     this.labCashReceived,
     this.clinicCashDenominations = const {},
@@ -107,6 +108,7 @@ class OpRevenueAnalyticsRow {
   final num? cashDiff;
   final String? cashStatus;
   final String? savedBy;
+  final String? reconciledBy;
   final num? clinicCashReceived;
   final num? labCashReceived;
   final Map<int, int> clinicCashDenominations;
@@ -123,6 +125,7 @@ class OpRevenueAnalyticsRow {
   OpRevenueAnalyticsRow copyWith({
     OpRevenueDepartmentData? retailPharmacy,
     String? savedBy,
+    String? reconciledBy,
   }) {
     return OpRevenueAnalyticsRow(
       date: date,
@@ -139,6 +142,7 @@ class OpRevenueAnalyticsRow {
       cashDiff: cashDiff,
       cashStatus: cashStatus,
       savedBy: savedBy ?? this.savedBy,
+      reconciledBy: reconciledBy ?? this.reconciledBy,
       clinicCashReceived: clinicCashReceived,
       labCashReceived: labCashReceived,
       clinicCashDenominations: clinicCashDenominations,
@@ -230,6 +234,7 @@ class OpRevenueAnalyticsRow {
     num? parsedCashDiff;
     String? parsedCashStatus;
     String? parsedSavedBy;
+    String? parsedReconciledBy;
     num? parsedClinicCashReceived;
     num? parsedLabCashReceived;
     Map<int, int> parsedClinicDenoms = const {};
@@ -249,6 +254,10 @@ class OpRevenueAnalyticsRow {
       parsedSavedBy = (rawBankCredit['employeeSubmittedBy'] ??
               rawBankCredit['submittedBy'] ??
               rawBankCredit['savedBy'])
+          ?.toString();
+      parsedReconciledBy = (rawBankCredit['reconciledBy'] ??
+              rawBankCredit['reconciledByName'] ??
+              rawBankCredit['reconciled_by'])
           ?.toString();
       parsedClinicCashReceived = parseNum(rawBankCredit['clinicCashReceived']) ??
           parseNum(rawBankCredit['clinicRcvdCashReceived']);
@@ -280,6 +289,10 @@ class OpRevenueAnalyticsRow {
             json['submittedBy'] ??
             json['savedBy'])
         ?.toString();
+    parsedReconciledBy ??= (json['reconciledBy'] ??
+            json['reconciledByName'] ??
+            json['reconciled_by'])
+        ?.toString();
 
     return OpRevenueAnalyticsRow(
       date: json['date'] as String? ?? '',
@@ -298,6 +311,7 @@ class OpRevenueAnalyticsRow {
       cashDiff: parsedCashDiff,
       cashStatus: parsedCashStatus,
       savedBy: parsedSavedBy,
+      reconciledBy: parsedReconciledBy,
       clinicCashReceived: parsedClinicCashReceived,
       labCashReceived: parsedLabCashReceived,
       clinicCashDenominations: parsedClinicDenoms,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
@@ -8,8 +9,8 @@ import 'package:timelay_health/features/op/doctors/presentation/models/op_doctor
 import 'package:timelay_health/features/op/doctors/presentation/screens/op_add_doctor_screen.dart';
 import 'package:timelay_health/features/op/doctors/presentation/utils/op_doctors_export.dart';
 import 'package:timelay_health/features/op/appointments/presentation/screens/op_appointment_slots_screen.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
-import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 
 class OpDoctorsScreen extends StatefulWidget {
   const OpDoctorsScreen({super.key, this.onMenuTap});
@@ -21,22 +22,16 @@ class OpDoctorsScreen extends StatefulWidget {
 }
 
 class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
   final _search = TextEditingController();
   final OpDoctorsRemoteDataSource _remote = OpDoctorsRemoteDataSource();
   List<OpDoctorUi> _doctors = const [];
   List<String> _specializations = List.of(OpDoctorsUi.defaultSpecializations);
-  bool _isLoading = false;
+  bool _isLoading = true;
   int _requestId = 0;
 
   String _query = '';
   String? _specialization;
   String? _status;
-  String? _month;
 
   @override
   void initState() {
@@ -66,10 +61,6 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       }
       if (_status == 'Active' && !d.active) return false;
       if (_status == 'Inactive' && d.active) return false;
-      if (_month != null &&
-          !d.joinedAt.toLowerCase().contains(_month!.toLowerCase())) {
-        return false;
-      }
       return true;
     }).toList();
   }
@@ -109,7 +100,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
     }
   }
 
-  Future<void> _refresh() => _loadDoctors(showLoading: false);
+  Future<void> _refresh() => _loadDoctors(showLoading: true);
 
   void _openSlots() {
     Navigator.of(context).push(
@@ -160,15 +151,22 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
   Future<void> _openAddOrEdit([OpDoctorUi? existing]) async {
     final result = await Navigator.of(context).push<OpDoctorUi>(
       MaterialPageRoute(
-        builder: (ctx) => Scaffold(
-          backgroundColor: OpColors.background,
-          body: PortalSafeArea(
-            bottom: false,
-            statusBarColor: OpColors.primary,
-            child: OpAddDoctorScreen(
-              specializations: _specializations,
-              existing: existing,
-              onMenuTap: () => Navigator.of(ctx).pop(),
+        builder: (ctx) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+          ),
+          child: Scaffold(
+            backgroundColor: Colors.white,
+            body: PortalSafeArea(
+              bottom: false,
+              statusBarColor: Colors.white,
+              child: OpAddDoctorScreen(
+                specializations: _specializations,
+                existing: existing,
+                onMenuTap: () => Navigator.of(ctx).pop(),
+              ),
             ),
           ),
         ),
@@ -195,6 +193,33 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _DoctorDetailSheet(doctor: doctor),
     );
+  }
+
+  Future<void> _toggleDoctorStatus(OpDoctorUi doctor, bool active) async {
+    final idx = _doctors.indexWhere((d) => d.id == doctor.id);
+    if (idx < 0) return;
+    final previous = _doctors[idx];
+    setState(() {
+      final updated = List.of(_doctors);
+      updated[idx] = previous.copyWith(active: active);
+      _doctors = updated;
+    });
+    try {
+      await _remote.updateDoctor(doctor.id, {
+        'status': active ? 'active' : 'inactive',
+      });
+      if (!mounted) return;
+      _snack(active ? 'Doctor activated' : 'Doctor deactivated');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final reverted = List.of(_doctors);
+        final i = reverted.indexWhere((d) => d.id == doctor.id);
+        if (i >= 0) reverted[i] = previous;
+        _doctors = reverted;
+      });
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    }
   }
 
   Future<void> _deleteDoctor(OpDoctorUi doctor) async {
@@ -254,10 +279,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       color: OpColors.background,
       child: Column(
         children: [
-          OpTopBar(
-            title: 'Doctor Management',
-            onMenuTap: widget.onMenuTap,
-          ),
+          _DoctorsTopBar(onMenuTap: widget.onMenuTap),
           Expanded(
             child: RefreshIndicator(
               color: OpColors.primary,
@@ -273,10 +295,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _DoctorsBanner(
-                            total: total,
-                            active: active,
-                          ),
+                          _AddDoctorBanner(onTap: () => _openAddOrEdit()),
                           const SizedBox(height: 8),
                           const _BannerDots(),
                           const SizedBox(height: 12),
@@ -289,9 +308,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                                 setState(() => _specialization = v),
                             status: _status,
                             onStatus: (v) => setState(() => _status = v),
-                            month: _month,
-                            months: _months,
-                            onMonth: (v) => setState(() => _month = v),
+                            onExport: _exportDoctors,
                           ),
                           const SizedBox(height: 12),
                           _StatsRow(
@@ -299,14 +316,9 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                             active: active,
                             inactive: inactive,
                             specializations: specs,
-                            filtered: filtered.length,
                           ),
                           const SizedBox(height: 12),
-                          _ActionButtons(
-                            onExport: _exportDoctors,
-                            onSlots: _openSlots,
-                            onAdd: () => _openAddOrEdit(),
-                          ),
+                          _ActionButtons(onSlots: _openSlots),
                           const SizedBox(height: 16),
                           Row(
                             children: [
@@ -326,7 +338,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                'REGISTERED DOCTORS',
+                                '${filtered.length} DOCTORS',
                                 style: portalText(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
@@ -341,7 +353,7 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                       ),
                     ),
                   ),
-                  if (_isLoading && _doctors.isEmpty)
+                  if (_isLoading)
                     const SliverPadding(
                       padding: EdgeInsets.fromLTRB(18, 0, 18, 12),
                       sliver: SliverToBoxAdapter(child: _DoctorsShimmerList()),
@@ -352,14 +364,12 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                       child: _EmptyDoctorsState(
                         hasFilters: _query.isNotEmpty ||
                             _specialization != null ||
-                            _status != null ||
-                            _month != null,
+                            _status != null,
                         onAdd: () => _openAddOrEdit(),
                         onClearFilters: () => setState(() {
                           _search.clear();
                           _specialization = null;
                           _status = null;
-                          _month = null;
                         }),
                       ),
                     )
@@ -376,6 +386,8 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
                             onView: () => _viewDoctor(doctor),
                             onEdit: () => _openAddOrEdit(doctor),
                             onDelete: () => _deleteDoctor(doctor),
+                            onToggleActive: (v) =>
+                                _toggleDoctorStatus(doctor, v),
                           );
                         },
                       ),
@@ -442,9 +454,7 @@ class _ContentFilterRow extends StatelessWidget {
     required this.onSpecialization,
     required this.status,
     required this.onStatus,
-    required this.month,
-    required this.months,
-    required this.onMonth,
+    required this.onExport,
   });
 
   final String? specialization;
@@ -452,9 +462,7 @@ class _ContentFilterRow extends StatelessWidget {
   final ValueChanged<String?> onSpecialization;
   final String? status;
   final ValueChanged<String?> onStatus;
-  final String? month;
-  final List<String> months;
-  final ValueChanged<String?> onMonth;
+  final VoidCallback onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -477,12 +485,25 @@ class _ContentFilterRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        Expanded(
-          flex: 2,
-          child: _MonthFilterChip(
-            month: month,
-            months: months,
-            onMonth: onMonth,
+        Tooltip(
+          message: 'Export',
+          waitDuration: const Duration(milliseconds: 300),
+          child: Material(
+            color: const Color(0xFF0F766E),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: onExport,
+              borderRadius: BorderRadius.circular(12),
+              child: const SizedBox(
+                width: 42,
+                height: 42,
+                child: Icon(
+                  Icons.file_download_outlined,
+                  size: 20,
+                  color: Colors.white,
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -658,11 +679,7 @@ class _SpecPickerSheetState extends State<_SpecPickerSheet> {
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(16, 10, 12, 16),
               decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: OpColors.heroGradient,
-                ),
+                color: Color(0xFF26204A),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
@@ -1061,190 +1078,62 @@ class _StatusFilterChip extends StatelessWidget {
   }
 }
 
-class _MonthFilterChip extends StatelessWidget {
-  const _MonthFilterChip({
-    required this.month,
-    required this.months,
-    required this.onMonth,
-  });
-
-  final String? month;
-  final List<String> months;
-  final ValueChanged<String?> onMonth;
-
-  Future<void> _openPicker(BuildContext context) async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _MonthPickerSheet(
-        months: months,
-        selected: month,
-      ),
-    );
-    // null = sheet dismissed, keep current filter
-    if (picked == null) return;
-    onMonth(picked.isEmpty ? null : picked);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final active = month != null;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: () => _openPicker(context),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: active ? OpColors.primary : const Color(0xFFE2E8F0),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.calendar_month_rounded,
-                size: 14,
-                color: active ? OpColors.primary : const Color(0xFF94A3B8),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  active ? month! : 'Month',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: active ? OpColors.primary : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-              if (active)
-                GestureDetector(
-                  onTap: () => onMonth(null),
-                  child: const Icon(Icons.close_rounded, size: 14, color: OpColors.primary),
-                )
-              else
-                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Color(0xFF94A3B8)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DoctorsBanner extends StatelessWidget {
-  const _DoctorsBanner({required this.total, required this.active});
-
-  final int total;
-  final int active;
+class _DoctorsTopBar extends StatelessWidget {
+  const _DoctorsTopBar({this.onMenuTap});
+  final VoidCallback? onMenuTap;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: OpColors.heroGradient,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: OpColors.primary.withValues(alpha: 0.22),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            alignment: Alignment.center,
-            child: const Icon(
-              Icons.health_and_safety_rounded,
-              size: 24,
-              color: OpColors.primary,
+          GestureDetector(
+            onTap: onMenuTap,
+            child: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: OpColors.primaryTint,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: SvgPicture.asset(
+                'assets/icons/top_bar/ic_top_menu.svg',
+                width: 18,
+                height: 18,
+              ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Doctor Roster',
+                  'Doctors',
                   style: portalText(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.15,
                   ),
                 ),
-                const SizedBox(height: 3),
                 Text(
-                  'Manage specialists, fees & availability',
+                  'Manage OP doctors',
                   style: portalText(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.9),
-                    height: 1.25,
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '$active/$total',
-                  style: portalText(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.1,
-                  ),
-                ),
-                Text(
-                  'Active',
-                  style: portalText(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: 0.85),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const TopNotificationButton(),
         ],
       ),
     );
@@ -1276,136 +1165,133 @@ class _BannerDots extends StatelessWidget {
   }
 }
 
-class _MonthPickerSheet extends StatelessWidget {
-  const _MonthPickerSheet({
-    required this.months,
-    required this.selected,
-  });
-
-  final List<String> months;
-  final String? selected;
+class _ActionButtons extends StatelessWidget {
+  const _ActionButtons({required this.onSlots});
+  final VoidCallback onSlots;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE2E8F0),
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Text(
-                'Select Month',
-                style: portalText(fontSize: 16, fontWeight: FontWeight.w800, color: OpColors.heading),
-              ),
-              const Spacer(),
-              if (selected != null)
-                TextButton(
-                  onPressed: () => Navigator.pop(context, ''),
-                  child: Text(
-                    'Clear',
-                    style: portalText(fontWeight: FontWeight.w700, color: OpColors.primary),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: months.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.7,
-            ),
-            itemBuilder: (context, i) {
-              final m = months[i];
-              final isSelected = m == selected;
-              return Material(
-                color: isSelected ? OpColors.primary : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  onTap: () => Navigator.pop(context, m),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isSelected ? OpColors.primary : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Text(
-                      m,
-                      style: portalText(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: isSelected ? Colors.white : OpColors.heading,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+    return _PillAction(
+      label: 'Appointment Slots',
+      icon: Icons.calendar_month_rounded,
+      bg: OpColors.purple,
+      onTap: onSlots,
     );
   }
 }
 
-class _ActionButtons extends StatelessWidget {
-  const _ActionButtons({required this.onExport, required this.onSlots, required this.onAdd});
-  final VoidCallback onExport;
-  final VoidCallback onSlots;
-  final VoidCallback onAdd;
+class _AddDoctorBanner extends StatelessWidget {
+  const _AddDoctorBanner({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _PillAction(
-            label: 'Export',
-            icon: Icons.file_download_outlined,
-            bg: const Color(0xFF0F766E),
-            onTap: onExport,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF26204A).withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          splashColor: Colors.white.withValues(alpha: 0.18),
+          highlightColor: Colors.white.withValues(alpha: 0.08),
+          child: Ink(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+            decoration: const BoxDecoration(
+              color: Color(0xFF26204A),
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.person_add_alt_1_rounded,
+                    size: 24,
+                    color: OpColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Add Doctor',
+                        style: portalText(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Tap to register a new specialist',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withValues(alpha: 0.9),
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: OpColors.primary,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        'ADD',
+                        style: portalText(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: OpColors.primary,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _PillAction(
-            label: 'Appointment Slots',
-            icon: Icons.calendar_month_rounded,
-            bg: OpColors.purple,
-            onTap: onSlots,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _PillAction(
-            label: 'Add Doctor',
-            icon: Icons.add_rounded,
-            bg: OpColors.primary,
-            onTap: onAdd,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -1456,14 +1342,12 @@ class _StatsRow extends StatelessWidget {
     required this.active,
     required this.inactive,
     required this.specializations,
-    required this.filtered,
   });
 
   final int total;
   final int active;
   final int inactive;
   final int specializations;
-  final int filtered;
 
   @override
   Widget build(BuildContext context) {
@@ -1510,16 +1394,6 @@ class _StatsRow extends StatelessWidget {
         icon: Icons.workspace_premium_outlined,
         iconColor: OpColors.purple,
         iconBg: OpColors.purpleTint,
-      ),
-      _StatCard(
-        width: cardWidth,
-        title: 'FILTERED RECORDS',
-        value: '$filtered',
-        subtitle: 'matching filters',
-        valueColor: OpColors.heading,
-        icon: Icons.filter_alt_rounded,
-        iconColor: OpColors.green,
-        iconBg: OpColors.greenTint,
       ),
     ];
 
@@ -1710,115 +1584,14 @@ class _EmptyDoctorsState extends StatelessWidget {
   }
 }
 
-class _StatusBadge extends StatefulWidget {
-  const _StatusBadge({required this.active});
-
-  final bool active;
-
-  @override
-  State<_StatusBadge> createState() => _StatusBadgeState();
-}
-
-class _StatusBadgeState extends State<_StatusBadge>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _pulse;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    );
-    _pulse = Tween<double>(begin: 0.35, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
-    if (widget.active) {
-      _controller.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _StatusBadge oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    } else if (!widget.active && _controller.isAnimating) {
-      _controller.stop();
-      _controller.value = 1;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.active) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFEDD5),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          'INACTIVE',
-          style: portalText(
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFFC2410C),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFDCFCE7),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FadeTransition(
-            opacity: _pulse,
-            child: Container(
-              width: 7,
-              height: 7,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Color(0xFF16A34A),
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            'ACTIVE',
-            style: portalText(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF15803D),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DoctorsShimmerList extends StatelessWidget {
   const _DoctorsShimmerList();
 
   @override
   Widget build(BuildContext context) {
     return const Shimmer(
-      baseColor: Color(0xFFE8EAF0),
-      highlightColor: Color(0xFFF8F9FC),
+      baseColor: Color(0xFFD8DBE4),
+      highlightColor: Color(0xFFF4F5F8),
       child: Column(
         children: [
           _DoctorShimmerCard(),
@@ -1910,24 +1683,24 @@ class _DoctorCard extends StatelessWidget {
     required this.onView,
     required this.onEdit,
     required this.onDelete,
+    required this.onToggleActive,
   });
 
   final OpDoctorUi doctor;
   final VoidCallback onView;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<bool> onToggleActive;
 
   @override
   Widget build(BuildContext context) {
-    final specColor = OpDoctorUi.specializationColor(doctor.specialization);
-    final specTint = OpDoctorUi.specializationTint(doctor.specialization);
     final letter = doctor.name.trim().isEmpty ? 'D' : doctor.name.trim()[0].toUpperCase();
 
     final qualification =
         doctor.qualification.trim().isEmpty ? '—' : doctor.qualification.trim();
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -1940,19 +1713,18 @@ class _DoctorCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 46,
-                height: 46,
+                width: 40,
+                height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: doctor.avatarColor),
                 child: Text(
                   letter,
-                  style: portalText(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+                  style: portalText(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1961,31 +1733,57 @@ class _DoctorCard extends StatelessWidget {
                       doctor.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: portalText(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
+                      style: portalText(fontSize: 14, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)),
                     ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: specTint, borderRadius: BorderRadius.circular(20)),
-                      child: Text(
-                        doctor.specialization,
-                        style: portalText(fontSize: 11, fontWeight: FontWeight.w700, color: specColor),
-                      ),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.medical_services_outlined,
+                          size: 12,
+                          color: OpColors.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            doctor.specialization,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: OpColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              _StatusBadge(active: doctor.active),
+              Transform.translate(
+                offset: const Offset(10, 0),
+                child: Transform.scale(
+                  scale: 0.72,
+                  child: Switch.adaptive(
+                    value: doctor.active,
+                    activeThumbColor: Colors.white,
+                    activeTrackColor: const Color(0xFF16A34A),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: onToggleActive,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 8),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             decoration: BoxDecoration(
               color: const Color(0xFFF8F9FC),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
               children: [
@@ -2008,59 +1806,78 @@ class _DoctorCard extends StatelessWidget {
                     label: 'Consult Fee',
                     value: doctor.feeLabel,
                     valueColor: const Color(0xFF16A34A),
+                    align: TextAlign.center,
+                  ),
+                ),
+                Expanded(
+                  child: _InfoCell(
+                    label: 'Validity',
+                    value: doctor.validityLabel,
+                    valueColor: OpColors.orange,
                     align: TextAlign.right,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Row(
             children: [
               for (final day in OpDoctorsUi.weekDays) ...[
-                if (day != OpDoctorsUi.weekDays.first) const SizedBox(width: 5),
+                if (day != OpDoctorsUi.weekDays.first) const SizedBox(width: 4),
                 Expanded(
-                  child: Container(
-                    height: 30,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: doctor.scheduleDays.contains(day) ? const Color(0xFFF1F3F8) : Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: doctor.scheduleDays.contains(day)
-                            ? const Color(0xFFE6E9F0)
-                            : const Color(0xFFE5E7EB),
-                      ),
-                    ),
-                    child: Text(
-                      day,
-                      style: portalText(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: doctor.scheduleDays.contains(day)
-                            ? const Color(0xFF334155)
-                            : const Color(0xFF94A3B8),
-                      ),
-                    ),
+                  child: Builder(
+                    builder: (_) {
+                      final selected = doctor.scheduleDays.contains(day);
+                      return Container(
+                        height: 26,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? OpColors.primaryTint
+                              : OpColors.primary.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                            color: OpColors.primary.withValues(
+                              alpha: selected ? 0.28 : 0.12,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          day,
+                          style: portalText(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? OpColors.primary
+                                : OpColors.primary.withValues(alpha: 0.4),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.access_time_rounded, size: 15, color: Color(0xFF94A3B8)),
-              const SizedBox(width: 6),
+              const Icon(Icons.access_time_rounded, size: 14, color: OpColors.blue),
+              const SizedBox(width: 5),
               Text(
                 doctor.scheduleTime,
-                style: portalText(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B)),
+                style: portalText(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: OpColors.blue,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -2068,7 +1885,11 @@ class _DoctorCard extends StatelessWidget {
                   'Joined: ${doctor.joinedAt}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: portalText(fontSize: 11, fontWeight: FontWeight.w500, color: const Color(0xFF94A3B8)),
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: OpColors.primary,
+                  ),
                 ),
               ),
               SizedBox(
@@ -2151,19 +1972,19 @@ class _InfoCell extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           textAlign: align,
           style: portalText(
-            fontSize: 10,
+            fontSize: 9.5,
             fontWeight: FontWeight.w500,
             color: const Color(0xFF94A3B8),
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 2),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: align,
           style: portalText(
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.w800,
             color: valueColor ?? const Color(0xFF0F172A),
           ),
@@ -2388,6 +2209,15 @@ class _DoctorDetailSheetState extends State<_DoctorDetailSheet> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      _DetailTile(
+                        icon: Icons.event_available_rounded,
+                        label: 'Validity',
+                        value: doctor.validityLabel,
+                        accent: OpColors.orange,
+                        tint: OpColors.orangeTint,
+                        full: true,
                       ),
                       const SizedBox(height: 8),
                       _DetailTile(

@@ -68,7 +68,31 @@ class OpWalkinPatientUi {
   bool get hasInvoice => invoiceUrl.trim().isNotEmpty;
   bool get hasPrescription => prescriptionUrl.trim().isNotEmpty;
 
-  OpWalkinPatientUi copyWith({String? invoiceUrl, String? prescriptionUrl}) {
+  bool get isLabBilling {
+    final d = doctor.trim();
+    final noDoctor =
+        d.isEmpty || d == 'N/A' || d.toUpperCase().contains('DIRECT LAB');
+    if (!noDoctor) return false;
+    final labItems = bookingData['labItems'];
+    final labTotal = double.tryParse('${bookingData['labTotal'] ?? 0}') ?? 0;
+    if ((labItems is List && labItems.isNotEmpty) || labTotal > 0) return true;
+    final labAmt =
+        double.tryParse(lab.replaceAll(RegExp(r'[₹,\s]'), '')) ?? 0;
+    return labAmt > 0;
+  }
+
+  bool get isActive {
+    final v = bookingData['isActive'];
+    if (v is bool) return v;
+    if (v == null) return true;
+    return '$v'.toLowerCase() != 'false';
+  }
+
+  OpWalkinPatientUi copyWith({
+    String? status,
+    String? invoiceUrl,
+    String? prescriptionUrl,
+  }) {
     return OpWalkinPatientUi(
       index: index,
       pid: pid,
@@ -81,7 +105,7 @@ class OpWalkinPatientUi {
       doctor: doctor,
       visitDate: visitDate,
       rType: rType,
-      status: status,
+      status: status ?? this.status,
       clinic: clinic,
       lab: lab,
       pharmacy: pharmacy,
@@ -104,6 +128,7 @@ class OpWalkinPatientUi {
 
   OpWalkinPatientUi copyWithBooking({
     required Map<String, dynamic> bookingData,
+    String? status,
     String? invoiceUrl,
     String? prescriptionUrl,
   }) {
@@ -119,7 +144,7 @@ class OpWalkinPatientUi {
       doctor: doctor,
       visitDate: visitDate,
       rType: rType,
-      status: status,
+      status: status ?? this.status,
       clinic: clinic,
       lab: lab,
       pharmacy: pharmacy,
@@ -138,6 +163,399 @@ class OpWalkinPatientUi {
       prescriptionUrl: prescriptionUrl ?? this.prescriptionUrl,
       bookingData: bookingData,
     );
+  }
+
+  static double _itemDiscAmt(Map s) {
+    final price = double.tryParse('${s['price'] ?? 0}') ?? 0;
+    final disc = double.tryParse('${s['discount'] ?? 0}') ?? 0;
+    if (disc <= 0) return 0;
+    final type = '${s['discountType'] ?? '₹'}';
+    final amt = type.contains('%') ? price * disc / 100 : disc;
+    return amt.clamp(0, price).toDouble();
+  }
+
+  static double _sumListDisc(dynamic raw) {
+    if (raw is! List) return 0;
+    var sum = 0.0;
+    for (final s in raw) {
+      if (s is Map) sum += _itemDiscAmt(s);
+    }
+    return sum;
+  }
+
+  static String _fmtDisc(String short, double v) {
+    if (v <= 0) return '$short —';
+    final n = v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+    return '$short ₹$n';
+  }
+
+  /// Clinic / Lab / Pharmacy discounts (React `getCategoryDiscounts`).
+  static (double, double, double) categoryDiscountAmounts(
+    Map<String, dynamic> json,
+  ) =>
+      _categoryDiscountsOf(json);
+
+  static (double, double, double) _categoryDiscountsOf(
+    Map<String, dynamic> json,
+  ) {
+    var clinic = 0.0, lab = 0.0, pharmacy = 0.0;
+    final services = json['services'] ?? json['serviceItems'];
+    if (services is List) {
+      for (final s in services) {
+        if (s is! Map) continue;
+        final map = Map<String, dynamic>.from(s);
+        final cat = (map['category'] ?? '').toString().toLowerCase();
+        final amt = _itemDiscAmt(map);
+        if (cat == 'lab') {
+          lab += amt;
+        } else if (cat == 'pharmacy') {
+          pharmacy += amt;
+        } else {
+          clinic += amt;
+        }
+      }
+    }
+    lab += _sumListDisc(json['labItems']);
+    pharmacy += _sumListDisc(json['medicineItems']);
+
+    final bookDisc = double.tryParse('${json['discount'] ?? 0}') ?? 0;
+    if (bookDisc > 0) {
+      final bookType = '${json['discountType'] ?? '₹'}';
+      if (bookType.contains('%')) {
+        final sub = double.tryParse(
+              '${json['subtotal'] ?? json['finalPayable'] ?? json['totalAmount'] ?? 0}',
+            ) ??
+            0;
+        clinic += sub * bookDisc / 100;
+      } else {
+        clinic += bookDisc;
+      }
+    }
+    return (clinic, lab, pharmacy);
+  }
+
+  (String, String, String) get categoryDiscounts {
+    final d = _categoryDiscountsOf(bookingData);
+    return (
+      _fmtDisc('C', d.$1),
+      _fmtDisc('L', d.$2),
+      _fmtDisc('P', d.$3),
+    );
+  }
+
+  /// React `getCategoryStatuses` — Paid / Partial / Due / Empty per category.
+  (String, String, String) get categoryStatuses {
+    final s = _categoryStatusesOf(bookingData);
+    return (s['clinic'] ?? 'Empty', s['lab'] ?? 'Empty', s['pharmacy'] ?? 'Empty');
+  }
+
+  static double _svcPaidNet(Map s) {
+    final net = _itemNetOf(s);
+    final ps = (s['paymentStatus'] ?? '').toString().toLowerCase();
+    if (ps == 'paid') return net;
+    final paid = double.tryParse('${s['paidAmount'] ?? 0}') ?? 0;
+    return paid.clamp(0, net).toDouble();
+  }
+
+  static bool _hasExplicitMode(List items) {
+    for (final s in items) {
+      if (s is! Map) continue;
+      final m = (s['paymentMode'] ?? '').toString().trim().toLowerCase();
+      if (m.isNotEmpty && m != 'n/a') return true;
+    }
+    return false;
+  }
+
+  static Map<String, String> _categoryStatusesOf(Map<String, dynamic> json) {
+    final bd = _amountBreakdown(json);
+    final amounts = {'clinic': bd.$1, 'lab': bd.$2, 'pharmacy': bd.$3};
+    final stored = json['categoryPayment'] is Map
+        ? Map<String, dynamic>.from(json['categoryPayment'] as Map)
+        : <String, dynamic>{};
+    final bookingPaid =
+        (json['paymentStatus'] ?? '').toString().toLowerCase() == 'paid';
+    final result = <String, String>{};
+
+    for (final cat in ['clinic', 'lab', 'pharmacy']) {
+      final amt = amounts[cat] ?? 0;
+      if (amt <= 0) {
+        result[cat] = 'Empty';
+        continue;
+      }
+
+      var paidAmt = 0.0;
+      var hasExplicit = false;
+
+      if (cat == 'clinic') {
+        final raw = json['serviceItems'] ?? json['services'];
+        final list = raw is List
+            ? raw.whereType<Map>().where((s) {
+                final c = (s['category'] ?? '').toString().toLowerCase();
+                return c != 'lab' && c != 'pharmacy';
+              }).toList()
+            : <Map>[];
+        hasExplicit = _hasExplicitMode(list);
+        if (hasExplicit && list.isNotEmpty) {
+          for (final s in list) {
+            paidAmt += _svcPaidNet(s);
+          }
+        } else {
+          final node = stored['clinic'];
+          paidAmt = node is Map
+              ? (double.tryParse('${node['paidAmount'] ?? 0}') ?? 0)
+              : 0;
+        }
+      } else if (cat == 'lab') {
+        final list = json['labItems'] is List
+            ? (json['labItems'] as List).whereType<Map>().toList()
+            : <Map>[];
+        if (list.isNotEmpty) {
+          hasExplicit = _hasExplicitMode(list);
+          if (hasExplicit) {
+            for (final s in list) {
+              paidAmt += _svcPaidNet(s);
+            }
+          } else {
+            final node = stored['lab'];
+            paidAmt = node is Map
+                ? (double.tryParse('${node['paidAmount'] ?? 0}') ?? 0)
+                : 0;
+          }
+        } else {
+          final node = stored['lab'];
+          paidAmt = node is Map
+              ? (double.tryParse('${node['paidAmount'] ?? 0}') ?? 0)
+              : 0;
+        }
+      } else {
+        final list = json['medicineItems'] is List
+            ? (json['medicineItems'] as List).whereType<Map>().toList()
+            : <Map>[];
+        if (list.isNotEmpty) {
+          hasExplicit = _hasExplicitMode(list);
+          if (hasExplicit) {
+            for (final s in list) {
+              paidAmt += _svcPaidNet(s);
+            }
+          } else {
+            final node = stored['pharmacy'];
+            paidAmt = node is Map
+                ? (double.tryParse('${node['paidAmount'] ?? 0}') ?? 0)
+                : 0;
+          }
+        } else {
+          final node = stored['pharmacy'];
+          paidAmt = node is Map
+              ? (double.tryParse('${node['paidAmount'] ?? 0}') ?? 0)
+              : 0;
+        }
+      }
+
+      if (!hasExplicit && bookingPaid && paidAmt <= 0 && amt > 0) {
+        paidAmt = amt;
+      }
+
+      if (paidAmt >= amt - 0.5) {
+        result[cat] = 'Paid';
+      } else if (paidAmt > 0) {
+        result[cat] = 'Partial';
+      } else {
+        result[cat] = 'Due';
+      }
+    }
+    return result;
+  }
+
+  static double _itemNetOf(Map s) {
+    final price = double.tryParse('${s['price'] ?? 0}') ?? 0;
+    return (price - _itemDiscAmt(s)).clamp(0, double.infinity).toDouble();
+  }
+
+  static double _itemDueOf(Map s, {bool useExplicitDue = false}) {
+    final net = _itemNetOf(s);
+    if (useExplicitDue && s.containsKey('dueAmount')) {
+      final explicit = double.tryParse('${s['dueAmount']}') ?? 0;
+      return explicit.clamp(0, double.infinity).toDouble();
+    }
+    var paid = double.tryParse('${s['paidAmount'] ?? 0}') ?? 0;
+    final ps = (s['paymentStatus'] ?? '').toString().toLowerCase();
+    if (paid <= 0 && ps == 'paid') paid = net;
+    return (net - paid).clamp(0, double.infinity).toDouble();
+  }
+
+  static double _finalPayableOf(Map<String, dynamic> json) {
+    final finalPay = double.tryParse(
+          '${json['finalPayable'] ?? json['finalPayableAmount'] ?? json['grandTotal'] ?? json['totalAmount'] ?? 0}',
+        ) ??
+        0;
+    if (finalPay > 0) return finalPay;
+    final bd = _amountBreakdown(json);
+    final bookDisc = double.tryParse('${json['discount'] ?? 0}') ?? 0;
+    final bookType = '${json['discountType'] ?? '₹'}';
+    final sub = bd.$1 + bd.$2 + bd.$3;
+    final disc = bookType.contains('%') ? sub * bookDisc / 100 : bookDisc;
+    return (sub - disc).clamp(0, double.infinity).toDouble();
+  }
+
+  /// React `getBookingPaidInfo` — item dues first, else booking status.
+  static ({double finalPay, double paid, double balance, String status})
+      _bookingPaidInfo(Map<String, dynamic> json) {
+    final finalPay = _finalPayableOf(json);
+    if (finalPay <= 0) {
+      return (finalPay: 0, paid: 0, balance: 0, status: 'Due');
+    }
+
+    var totalDue = 0.0;
+    var hasExplicitDue = false;
+
+    final labItems = json['labItems'];
+    if (labItems is List && labItems.isNotEmpty) {
+      for (final s in labItems) {
+        if (s is Map) totalDue += _itemDueOf(s, useExplicitDue: true);
+      }
+      hasExplicitDue = true;
+    }
+
+    final medItems = json['medicineItems'];
+    if (medItems is List && medItems.isNotEmpty) {
+      for (final s in medItems) {
+        if (s is Map) totalDue += _itemDueOf(s, useExplicitDue: true);
+      }
+      hasExplicitDue = true;
+    }
+
+    final rawSvc = json['serviceItems'] ?? json['services'];
+    if (rawSvc is List && rawSvc.isNotEmpty) {
+      var clinicDue = 0.0;
+      var hasClinicExplicit = false;
+      for (final s in rawSvc) {
+        if (s is! Map) continue;
+        final map = Map<String, dynamic>.from(s);
+        final cat = (map['category'] ?? '').toString().toLowerCase();
+        if (cat == 'lab' || cat == 'pharmacy') continue;
+        clinicDue += _itemDueOf(map);
+        if (map.containsKey('dueAmount') ||
+            map.containsKey('paidAmount') ||
+            (map['paymentStatus'] ?? '').toString().toLowerCase() == 'paid') {
+          hasClinicExplicit = true;
+        }
+      }
+      if (hasClinicExplicit) {
+        totalDue += clinicDue;
+        hasExplicitDue = true;
+      }
+    }
+
+    double paid;
+    double balance;
+    final rawBookingPs =
+        (json['paymentStatus'] ?? '').toString().trim().toLowerCase();
+    final bookingAmountPaid =
+        double.tryParse('${json['amountPaid'] ?? json['partialAmount'] ?? 0}') ??
+            0;
+
+    if (hasExplicitDue) {
+      balance = totalDue;
+      paid = (finalPay - balance).clamp(0, double.infinity).toDouble();
+      // Edit/referral glitch: items unpaid but booking still Paid → trust booking
+      if (rawBookingPs == 'paid' && paid < finalPay - 0.5) {
+        paid = finalPay;
+        balance = 0;
+      } else if (bookingAmountPaid >= finalPay - 0.5 &&
+          bookingAmountPaid > 0 &&
+          paid < finalPay - 0.5) {
+        paid = finalPay;
+        balance = 0;
+      }
+    } else {
+      var status = (json['paymentStatus'] ?? 'Due').toString();
+      if (status == 'Pending') status = 'Due';
+      if (status == 'Paid') {
+        paid = finalPay;
+        balance = 0;
+      } else if (status == 'Partial') {
+        paid = bookingAmountPaid;
+        balance = (finalPay - paid).clamp(0, double.infinity).toDouble();
+      } else {
+        paid = 0;
+        balance = finalPay;
+      }
+    }
+
+    var status = 'Due';
+    if (paid >= finalPay - 0.5 && paid > 0) {
+      status = 'Paid';
+    } else if (paid > 0) {
+      status = 'Partial';
+    } else if (rawBookingPs == 'paid') {
+      status = 'Paid';
+      paid = finalPay;
+      balance = 0;
+    }
+
+    return (
+      finalPay: finalPay,
+      paid: paid,
+      balance: balance,
+      status: status,
+    );
+  }
+
+  static String _fmtMoney(double v) {
+    if (v == v.roundToDouble()) return '₹${v.toInt()}';
+    return '₹${v.toStringAsFixed(2)}';
+  }
+
+  static (double, double, double) _amountBreakdown(Map<String, dynamic> json) {
+    double clinic = 0, lab = 0, pharmacy = 0;
+    double netOf(Map s) {
+      final price = double.tryParse('${s['price'] ?? 0}') ?? 0;
+      return (price - _itemDiscAmt(s)).clamp(0, double.infinity).toDouble();
+    }
+
+    final services = json['services'] ?? json['serviceItems'];
+    if (services is List) {
+      for (final s in services) {
+        if (s is! Map) continue;
+        final cat = (s['category'] ?? '').toString().toLowerCase();
+        final net = netOf(Map<String, dynamic>.from(s));
+        if (cat == 'lab') {
+          lab += net;
+        } else if (cat == 'pharmacy') {
+          pharmacy += net;
+        } else {
+          clinic += net;
+        }
+      }
+    }
+
+    final labItems = json['labItems'];
+    if (labItems is List && labItems.isNotEmpty) {
+      lab = 0;
+      for (final s in labItems) {
+        if (s is Map) lab += netOf(Map<String, dynamic>.from(s));
+      }
+    } else {
+      lab += double.tryParse('${json['labTotal'] ?? 0}') ?? 0;
+    }
+
+    final medItems = json['medicineItems'];
+    if (medItems is List && medItems.isNotEmpty) {
+      pharmacy = 0;
+      for (final s in medItems) {
+        if (s is Map) pharmacy += netOf(Map<String, dynamic>.from(s));
+      }
+    } else {
+      pharmacy += double.tryParse('${json['medicineTotal'] ?? 0}') ?? 0;
+    }
+
+    if (clinic + lab + pharmacy <= 0) {
+      clinic = double.tryParse(
+            '${json['finalPayable'] ?? json['totalAmount'] ?? json['totalFee'] ?? 0}',
+          ) ??
+          0;
+    }
+    return (clinic, lab, pharmacy);
   }
 
   static String prescriptionUrlFromJson(Map<String, dynamic> json) {
@@ -214,18 +632,14 @@ class OpWalkinPatientUi {
       createdDate = json['appointmentDate']?.toString() ?? 'N/A';
     }
 
-    final catPayment = json['categoryPayment'] is Map<String, dynamic>
-        ? json['categoryPayment'] as Map<String, dynamic>
-        : null;
-    final clinicVal = catPayment?['clinic']?['paidAmount'] ?? 0;
-    final labVal = catPayment?['lab']?['paidAmount'] ?? 0;
-    final pharmVal = catPayment?['pharmacy']?['paidAmount'] ?? 0;
+    final breakdown = _amountBreakdown(json);
+    final clinicVal = breakdown.$1.round();
+    final labVal = breakdown.$2.round();
+    final pharmVal = breakdown.$3.round();
 
-    final totalVal =
-        json['finalPayable'] ?? json['totalAmount'] ?? json['totalFee'] ?? 0;
-    final discountVal = json['discount'] ?? 0;
-    final balanceVal = json['balanceAmount'] ?? 0;
-    final paidVal = json['amountPaid'] ?? 0;
+    final paidInfo = _bookingPaidInfo(json);
+    final catDisc = _categoryDiscountsOf(json);
+    final discountTotal = catDisc.$1 + catDisc.$2 + catDisc.$3;
 
     final addedBy = json['addedBy'] is Map<String, dynamic>
         ? json['addedBy'] as Map<String, dynamic>
@@ -260,13 +674,17 @@ class OpWalkinPatientUi {
       clinic: '₹$clinicVal',
       lab: '₹$labVal',
       pharmacy: '₹$pharmVal',
-      total: '₹$totalVal',
-      discount:
-          (discountVal is num && discountVal > 0) ? '₹$discountVal' : '—',
-      due: '₹$balanceVal',
-      paid: '₹$paidVal',
-      payType: (json['paymentType']?.toString() ?? 'CASH').toUpperCase(),
-      payStatus: (json['paymentStatus']?.toString() ?? 'PAID').toUpperCase(),
+      total: _fmtMoney(paidInfo.finalPay),
+      discount: discountTotal > 0
+          ? '₹${discountTotal == discountTotal.roundToDouble() ? discountTotal.toInt() : discountTotal.toStringAsFixed(2)}'
+          : '—',
+      due: _fmtMoney(paidInfo.balance),
+      paid: _fmtMoney(paidInfo.paid),
+      payType: (json['paymentType']?.toString() ??
+              json['paymentMode']?.toString() ??
+              'CASH')
+          .toUpperCase(),
+      payStatus: paidInfo.status.toUpperCase(),
       referredCustomer:
           refCustomer.isNotEmpty ? 'Ref: $refCustomer' : 'Ref: Self',
       referredDoctor: refDoctor.isNotEmpty ? refDoctor : 'No Doctor',
@@ -286,9 +704,11 @@ class OpWalkinUi {
     required this.selectedPeriod,
     required this.metrics,
     required this.patients,
+    this.extraFilters = const ['Revenue', 'Date', 'Month'],
   });
 
   final List<String> periodFilters;
+  final List<String> extraFilters;
   final String selectedPeriod;
   final List<OpMetricUi> metrics;
   final List<OpWalkinPatientUi> patients;
@@ -298,21 +718,16 @@ class OpWalkinUi {
           'All',
           'Today',
           'Yesterday',
-          'This Week',
           'Last 7 Days',
           'This Month',
           'Last Month',
           'This Year',
-          'Date',
-          'Month',
         ],
         selectedPeriod: 'Today',
         metrics: [
           OpMetricUi(
-            title: 'TOTAL CLINIC PATIENTS',
+            title: 'TOTAL CLINIC CUSTOMERS',
             value: '930',
-            activeLabel: 'Active: 930',
-            inactiveLabel: 'Inactive: 0',
             accent: Color(0xFF4F46E5),
             icon: Icons.people_outline_rounded,
             tint: Color(0xFFEEF2FF),
@@ -340,14 +755,6 @@ class OpWalkinUi {
             accent: Color(0xFFEA580C),
             icon: Icons.cancel_outlined,
             tint: Color(0xFFFFF7ED),
-          ),
-          OpMetricUi(
-            title: 'TOTAL COLLECTED',
-            value: '₹8,72,488',
-            subtitle: '',
-            accent: Color(0xFF059669),
-            icon: Icons.currency_rupee_rounded,
-            tint: Color(0xFFECFDF5),
           ),
         ],
         patients: [

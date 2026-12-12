@@ -16,6 +16,18 @@ class OpDoctorsRemoteDataSource {
     int limit = 100,
   }) async {
     final url = OpDoctorsEndpoints.getAllDoctors(page: page, limit: limit);
+    return _fetchDoctors(url);
+  }
+
+  Future<OpDoctorsResponse> getAllDoctorsForOp({
+    int page = 1,
+    int limit = 100,
+  }) async {
+    final url = OpDoctorsEndpoints.getAllDoctorsForOp(page: page, limit: limit);
+    return _fetchDoctors(url);
+  }
+
+  Future<OpDoctorsResponse> _fetchDoctors(String url) async {
     final response = await _client
         .get(
           Uri.parse(url),

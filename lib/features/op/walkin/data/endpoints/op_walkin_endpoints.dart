@@ -13,6 +13,33 @@ class OpWalkinEndpoints {
   static String uploadPrescription(String bookingId) =>
       '$_base/appointment-slots/upload-prescription/$bookingId';
 
+  static String saveVitals(String bookingId) =>
+      '$_base/appointment-slots/vitals/$bookingId';
+
+  static String toggleActive(String bookingId) =>
+      '$_base/appointment-slots/toggle-active/$bookingId';
+
+  static String deleteBooking(String bookingId) =>
+      '$_base/appointment-slots/delete-booking/$bookingId';
+
+  static String updateOp(String bookingId) =>
+      '$_base/appointment-slots/updateop/$bookingId';
+
+  static String updateBooking(String bookingId) =>
+      '$_base/appointment-slots/$bookingId';
+
+  static String book() => '$_base/appointment-slots/book';
+
+  static String getBookingsByPhone(String phone) {
+    return Uri.parse('$_base/appointment-slots/getallbookings').replace(
+      queryParameters: {
+        'phone': phone,
+        'page': '1',
+        'limit': '1',
+      },
+    ).toString();
+  }
+
   /// Relative invoice paths (`/uploads/...`) need host without `/api`.
   static String get _host => _base.replaceFirst(RegExp(r'/api/?$'), '');
 
@@ -28,6 +55,7 @@ class OpWalkinEndpoints {
   static String getAllBookings({
     String? apptFrom,
     String? apptTo,
+    String? revenueCategory,
     bool summary = true,
     bool opOnly = true,
   }) {
@@ -37,6 +65,11 @@ class OpWalkinEndpoints {
     }
     if (apptTo != null && apptTo.isNotEmpty) {
       params['apptTo'] = apptTo;
+    }
+    if (revenueCategory != null &&
+        revenueCategory.isNotEmpty &&
+        revenueCategory != 'All') {
+      params['revenueCategory'] = revenueCategory;
     }
     // Match React OP Management — only OP (isOP) bookings in cards + table
     if (opOnly) params['opOnly'] = '1';

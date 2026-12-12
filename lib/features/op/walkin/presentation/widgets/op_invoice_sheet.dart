@@ -11,6 +11,7 @@ import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_rem
 import 'package:timelay_health/features/op/walkin/data/endpoints/op_walkin_endpoints.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 import 'package:timelay_health/features/op/walkin/presentation/utils/op_invoice_html.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 /// React-style Generate Bill / View Invoice flow for Walk-in.
 Future<OpWalkinPatientUi?> showOpInvoiceSheet({
@@ -364,16 +365,7 @@ class _OpInvoiceSheetState extends State<_OpInvoiceSheet> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: OpColors.green),
-            SizedBox(height: 12),
-            Text('Generating invoice...'),
-          ],
-        ),
-      );
+      return const OpDetailSheetShimmer();
     }
     if (_error != null) {
       return Center(

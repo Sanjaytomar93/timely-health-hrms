@@ -182,39 +182,6 @@ class _AdminDashboardView extends StatelessWidget {
                               ),
                             ),
                             SoftSliver(
-                              child: AdminLiveWorkforceCard(
-                                totalStaff: ui.totalStaff,
-                                presentNow: ui.presentNow,
-                                lateNow: ui.lateNow,
-                                onLeaveNow: ui.onLeaveNow,
-                                absentNow: ui.absentNow,
-                                onViewAll: () =>
-                                    _go(context, AppRoutes.todayAttendance),
-                              ),
-                            ),
-                            SoftSliver(
-                              child: AdminExceptionsCard(
-                                items: ui.exceptions,
-                                onViewAll: () =>
-                                    _go(context, AppRoutes.attendanceRecords),
-                                onItemTap: (item) {
-                                  switch (item.id) {
-                                    case 'not_checked_in':
-                                      _go(context, AppRoutes.absentToday);
-                                    case 'late_arrivals':
-                                      _go(context, AppRoutes.lateToday);
-                                    case 'on_leave':
-                                      _go(context, AppRoutes.leaveList);
-                                    case 'forgot_checkout':
-                                      _go(
-                                        context,
-                                        AppRoutes.attendanceRecords,
-                                      );
-                                  }
-                                },
-                              ),
-                            ),
-                            SoftSliver(
                               child: AdminPerformersAndStreaksCard(
                                 topPerformers: ui.topPerformers,
                                 streaks: ui.streaks,

@@ -8,6 +8,7 @@ import 'package:timelay_health/features/dashboard/presentation/widgets/home_side
 import 'package:timelay_health/features/op/appointments/presentation/screens/op_appointment_slots_screen.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/screens/op_dashboard_screen.dart';
 import 'package:timelay_health/features/op/cash_closing/presentation/screens/op_cash_closing_screen.dart';
+import 'package:timelay_health/features/op/cash_reconciliation/presentation/screens/op_cash_reconciliation_screen.dart';
 import 'package:timelay_health/features/op/revenue/presentation/screens/op_revenue_analytics_screen.dart';
 import 'package:timelay_health/features/op/doctors/presentation/screens/op_doctors_screen.dart';
 import 'package:timelay_health/features/op/online_booking/presentation/screens/op_online_booking_screen.dart';
@@ -35,7 +36,7 @@ class _OpManagementShellState extends State<OpManagementShell> {
   late int _stackIndex;
   final Set<int> _visited = <int>{};
 
-  static const _pageCount = 10;
+  static const _pageCount = 11;
 
   late final void Function(int) _boundOpenTab = openTab;
 
@@ -91,7 +92,7 @@ class _OpManagementShellState extends State<OpManagementShell> {
     switch (index) {
       case 1:
         return _wrapSafe(
-          statusBarColor: Colors.white,
+          statusBarColor: OpColors.primary,
           child: OpWalkinScreen(onMenuTap: _onMenuTap),
         );
       case 2:
@@ -106,7 +107,7 @@ class _OpManagementShellState extends State<OpManagementShell> {
         );
       case 4:
         return _wrapSafe(
-          statusBarColor: Colors.white,
+          statusBarColor: OpColors.primary,
           child: OpOnlineBookingScreen(onMenuTap: _onMenuTap),
         );
       case 5:
@@ -115,7 +116,7 @@ class _OpManagementShellState extends State<OpManagementShell> {
         return OpCustomerBookingScreen(onMenuTap: _onMenuTap);
       case 7:
         return _wrapSafe(
-          statusBarColor: Colors.white,
+          statusBarColor: OpColors.primary,
           child: OpAppointmentSlotsScreen(onMenuTap: _onMenuTap),
         );
       case 8:
@@ -125,13 +126,18 @@ class _OpManagementShellState extends State<OpManagementShell> {
         );
       case 9:
         return _wrapSafe(
-          statusBarColor: Colors.white,
+          statusBarColor: OpColors.primary,
           child: OpCashClosingScreen(onMenuTap: _onMenuTap),
+        );
+      case 10:
+        return _wrapSafe(
+          statusBarColor: OpColors.primary,
+          child: OpCashReconciliationScreen(onMenuTap: _onMenuTap),
         );
       case 0:
       default:
         return _wrapSafe(
-          statusBarColor: Colors.white,
+          statusBarColor: OpColors.primary,
           child: OpDashboardScreen(
             onOpenTab: openTab,
             onMenuTap: _onMenuTap,
@@ -142,20 +148,12 @@ class _OpManagementShellState extends State<OpManagementShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isWhiteHeader = _stackIndex == 0 ||
-        _stackIndex == 1 ||
-        _stackIndex == 4 ||
-        _stackIndex == 5 ||
-        _stackIndex == 6 ||
-        _stackIndex == 7 ||
-        _stackIndex == 9;
-
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (isWhiteHeader ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
-          .copyWith(statusBarColor: Colors.transparent),
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: isWhiteHeader ? Colors.white : OpColors.primary,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: OpColors.primary,
         drawer: const HomeSideDrawer(),
         drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
         body: IndexedStack(

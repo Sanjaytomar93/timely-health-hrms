@@ -10,10 +10,12 @@ import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/admin/shared/widgets/portal_filter_pickers.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/customer/data/datasources/op_customer_remote_datasource.dart';
 import 'package:timelay_health/features/op/customer/data/models/op_customer_bookings_response.dart';
 import 'package:timelay_health/features/op/customer/presentation/models/op_customer_booking_ui.dart';
 import 'package:timelay_health/features/op/customer/presentation/utils/op_customer_export.dart';
+import 'package:timelay_health/features/op/customer/presentation/widgets/op_payment_qr_upload_field.dart';
 import 'package:timelay_health/features/op/shared/utils/op_csv_delivery.dart';
 import 'package:timelay_health/features/op/walkin/data/endpoints/op_walkin_endpoints.dart';
 
@@ -39,12 +41,15 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
   String _timeFilter = 'Today';
   DateTime? _customFrom;
   DateTime? _customTo;
+  String _revenueCategory = 'All';
   bool _isBreakdownExpanded = false;
-  bool _isLoading = false;
+  bool _isLoading = true;
   int _requestId = 0;
 
   List<OpCustomerBookingUi> _bookings = const [];
   List<Map<String, dynamic>> _rawBookings = const [];
+  Map<String, Map<String, dynamic>> _contactsById = const {};
+  Map<String, Map<String, dynamic>> _contactsByNameKey = const {};
   OpCustomerBookingStats _stats = const OpCustomerBookingStats();
   OpCustomerCategoryStat _serviceStat = const OpCustomerCategoryStat();
   OpCustomerCategoryStat _labStat = const OpCustomerCategoryStat();
@@ -53,18 +58,24 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
 
   static const String _dateFilterKey = 'Date';
   static const String _monthFilterKey = 'Month';
+  static const String _revenueFilterKey = 'Revenue';
 
-  final List<String> _timeFilterOptions = const [
+  static const List<String> _revenueLabels = [
+    'All Revenue Types',
+    'Service Only',
+    'Lab Only',
+    'Pharmacy Only',
+    'Fees Only',
+  ];
+
+  final List<String> _periodOptions = const [
+    'All',
     'Today',
     'Yesterday',
-    'This Week',
     'Last 7 Days',
     'This Month',
     'Last Month',
     'This Year',
-    'All',
-    _dateFilterKey,
-    _monthFilterKey,
   ];
 
   @override
@@ -87,6 +98,7 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
 
     return _bookings.where((b) {
       if (b.isCustomerReferral != isCustomer) return false;
+      if (!_matchesRevenueUi(b)) return false;
 
       if (query.isNotEmpty) {
         final matchesId = b.id.toLowerCase().contains(query);
@@ -104,6 +116,96 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
       }
       return true;
     }).toList();
+  }
+
+  bool _matchesRevenueUi(OpCustomerBookingUi b) {
+    switch (_revenueCategory) {
+      case 'Service Only':
+        return b.serviceAmount.isNotEmpty;
+      case 'Lab Only':
+        return b.labAmount.isNotEmpty;
+      case 'Pharmacy Only':
+        return b.pharmacyAmount.isNotEmpty;
+      case 'Fees Only':
+        return b.feesAmount.isNotEmpty;
+      default:
+        return true;
+    }
+  }
+
+  bool _matchesRevenueRaw(Map<String, dynamic> json) {
+    num n(dynamic v) {
+      if (v is num) return v;
+      return num.tryParse('$v') ?? 0;
+    }
+
+    switch (_revenueCategory) {
+      case 'Service Only':
+        return n(json['serviceAmount']) > 0;
+      case 'Lab Only':
+        return n(json['labAmount'] ?? json['labTotal']) > 0;
+      case 'Pharmacy Only':
+        return n(json['pharmacyAmount'] ?? json['medicineTotal']) > 0;
+      case 'Fees Only':
+        return n(json['feesAmount']) > 0;
+      default:
+        return true;
+    }
+  }
+
+  String _revenueChipLabel() {
+    if (_revenueCategory == 'All' ||
+        _revenueCategory == 'All Revenue Types') {
+      return _revenueFilterKey;
+    }
+    return _revenueCategory;
+  }
+
+  bool get _hasRevenueFilter {
+    return _revenueCategory != 'All' &&
+        _revenueCategory != 'All Revenue Types';
+  }
+
+  Future<void> _pickRevenueFilter() async {
+    final selectedLabel = _revenueCategory == 'All'
+        ? 'All Revenue Types'
+        : _revenueCategory;
+    final picked = await PortalFilterPickers.showOptions(
+      context: context,
+      title: 'Revenue Type',
+      subtitle: 'Filter bookings by revenue category',
+      icon: Icons.account_balance_wallet_rounded,
+      items: _revenueLabels,
+      selected: selectedLabel,
+      dotColorBuilder: (item) {
+        switch (item) {
+          case 'Service Only':
+            return const Color(0xFF2563EB);
+          case 'Lab Only':
+            return const Color(0xFF7C3AED);
+          case 'Pharmacy Only':
+            return const Color(0xFF059669);
+          case 'Fees Only':
+            return const Color(0xFFD97706);
+          default:
+            return const Color(0xFF64748B);
+        }
+      },
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _revenueCategory =
+          picked == 'All Revenue Types' ? 'All' : picked;
+      _applyTabBreakdown();
+    });
+  }
+
+  void _clearRevenueFilter() {
+    if (!_hasRevenueFilter) return;
+    setState(() {
+      _revenueCategory = 'All';
+      _applyTabBreakdown();
+    });
   }
 
   void _snack(String msg) {
@@ -136,6 +238,27 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
       );
     }
     return OpWalkinDateRange.forPeriod(_timeFilter);
+  }
+
+  Future<void> _pickPeriodFilter() async {
+    final current =
+        _periodOptions.contains(_timeFilter) ? _timeFilter : 'Today';
+    final picked = await PortalFilterPickers.showOptions(
+      context: context,
+      title: 'Time Period',
+      subtitle: 'Filter customer bookings by period',
+      icon: Icons.schedule_rounded,
+      items: _periodOptions,
+      selected: current,
+    );
+    if (!mounted || picked == null) return;
+    if (_timeFilter == picked && !_isLoading) return;
+    setState(() {
+      _timeFilter = picked;
+      _customFrom = null;
+      _customTo = null;
+    });
+    await _loadBookings();
   }
 
   Future<void> _pickCustomDateRange() async {
@@ -219,19 +342,155 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
     return PortalFilterPickers.monthAbbr(_customFrom!.month);
   }
 
+  Future<List<Map<String, dynamic>>> _fetchContactJsons({
+    required String type,
+    required String status,
+  }) async {
+    try {
+      final resp = await _remote.getReferralContacts(
+        type: type,
+        limit: 500,
+        status: status,
+      );
+      return resp.contacts.map((c) => c.json).toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _ensureReferralContactsLoaded() async {
+    if (_contactsById.isNotEmpty) return;
+    try {
+      const specs = [
+        (type: 'customer', status: 'active'),
+        (type: 'doctor', status: 'active'),
+        (type: 'customer', status: 'inactive'),
+        (type: 'doctor', status: 'inactive'),
+      ];
+      final lists = await Future.wait(
+        specs.map((s) => _fetchContactJsons(type: s.type, status: s.status)),
+      );
+      final byId = <String, Map<String, dynamic>>{};
+      final byName = <String, Map<String, dynamic>>{};
+      for (final contacts in lists) {
+        for (final json in contacts) {
+          final id = (json['_id'] ?? '').toString().trim();
+          if (id.isNotEmpty) byId[id] = json;
+          final type =
+              (json['referralType'] ?? '').toString().trim().toLowerCase();
+          final name =
+              (json['customerName'] ?? json['doctorName'] ?? json['name'] ?? '')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          if (name.isNotEmpty) {
+            byName['$type|$name'] = json;
+            byName.putIfAbsent('|$name', () => json);
+          }
+        }
+      }
+      _contactsById = byId;
+      _contactsByNameKey = byName;
+    } catch (_) {
+      // Non-fatal: bookings still render with embedded referralContactDetails.
+    }
+  }
+
+  Map<String, dynamic> _enrichBookingWithContact(
+    Map<String, dynamic> booking,
+  ) {
+    final existingContact = booking['referralContactDetails'] is Map
+        ? Map<String, dynamic>.from(booking['referralContactDetails'] as Map)
+        : <String, dynamic>{};
+    final contactId = (booking['referralContactId'] ??
+            booking['referralCustomerId'] ??
+            booking['referralDoctorId'] ??
+            existingContact['_id'] ??
+            '')
+        .toString()
+        .trim();
+    final type = (booking['referralType'] ??
+            existingContact['referralType'] ??
+            'customer')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final name = (booking['referredByCustomer'] ??
+            booking['referredByDoctor'] ??
+            booking['referredBy'] ??
+            existingContact['name'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+
+    final matched = _contactsById[contactId] ??
+        _contactsByNameKey['$type|$name'] ??
+        _contactsByNameKey['|$name'];
+    if (matched == null) return booking;
+
+    final mergedContact = Map<String, dynamic>.from(existingContact);
+    void fillIfEmpty(String targetKey, List<String> sourceKeys) {
+      final current = (mergedContact[targetKey] ?? '').toString().trim();
+      if (current.isNotEmpty && current != 'null') return;
+      for (final src in sourceKeys) {
+        final v = (matched[src] ?? '').toString().trim();
+        if (v.isNotEmpty && v != 'null') {
+          mergedContact[targetKey] = v;
+          return;
+        }
+      }
+    }
+
+    fillIfEmpty('customerOrganization', [
+      'customerOrganization',
+      'organization',
+    ]);
+    fillIfEmpty('doctorOrganization', [
+      'doctorOrganization',
+      'organization',
+      'clinicName',
+    ]);
+    fillIfEmpty('organization', [
+      'customerOrganization',
+      'doctorOrganization',
+      'organization',
+    ]);
+    fillIfEmpty('customerAddress', ['customerAddress', 'address', 'location']);
+    fillIfEmpty('doctorAddress', ['doctorAddress', 'address', 'location']);
+    fillIfEmpty('address', [
+      'customerAddress',
+      'doctorAddress',
+      'address',
+      'location',
+    ]);
+    fillIfEmpty('phone', ['customerPhone', 'doctorPhone', 'phone']);
+    fillIfEmpty('paymentQrImage', ['paymentQrImage']);
+
+    return {
+      ...booking,
+      'referralContactDetails': mergedContact,
+    };
+  }
+
   Future<void> _loadBookings({bool showLoading = true}) async {
     final requestId = ++_requestId;
     if (showLoading && mounted) setState(() => _isLoading = true);
     final (from, to) = _resolveDateRange();
     try {
-      final response = await _remote.getAllReferralBookings(
+      final bookingsFuture = _remote.getAllReferralBookings(
         apptFrom: from,
         apptTo: to,
       );
+      await _ensureReferralContactsLoaded();
+      final response = await bookingsFuture;
       if (!mounted || requestId != _requestId) return;
+      final enriched = response.bookings
+          .map(_enrichBookingWithContact)
+          .toList(growable: false);
       setState(() {
-        _rawBookings = response.bookings;
-        _bookings = response.bookings
+        _rawBookings = enriched;
+        _bookings = enriched
             .map(OpCustomerBookingUi.fromJson)
             .toList(growable: false);
         _isLoading = false;
@@ -254,7 +513,8 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
           .toString()
           .toLowerCase();
       final customer = type != 'doctor';
-      return customer == isCustomer;
+      if (customer != isCustomer) return false;
+      return _matchesRevenueRaw(json);
     }).toList();
     final agg = OpCustomerBookingsResponse.aggregate(subset);
     _stats = agg.stats;
@@ -293,9 +553,10 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FC),
+      resizeToAvoidBottomInset: false,
       body: PortalSafeArea(
         bottom: false,
-        statusBarColor: Colors.white,
+        statusBarColor: const Color(0xFF26204A),
         child: Column(
           children: [
             _buildTopAppBar(),
@@ -303,7 +564,7 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF26204A),
-                onRefresh: () => _loadBookings(showLoading: false),
+                onRefresh: () => _loadBookings(showLoading: true),
                 child: ListView(
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
@@ -338,18 +599,18 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
                     _buildBookingsHeader(),
                     const SizedBox(height: 12),
 
-                    if (_isLoading && _bookings.isEmpty)
+                    if (_isLoading)
                       const _CustomerBookingsShimmer()
                     else ...[
                       for (final booking in filtered) ...[
                         _buildBookingCard(booking),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 8),
                       ],
                       if (filtered.isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Center(
                           child: Text(
-                            'Showing ${filtered.length} of ${_selectedTab == 0 ? _bookings.where((b) => b.isCustomerReferral).length : _bookings.where((b) => !b.isCustomerReferral).length} customer bookings',
+                            'Showing ${filtered.length} of ${_bookings.where((b) => b.isCustomerReferral == (_selectedTab == 0) && _matchesRevenueUi(b)).length} customer bookings',
                             style: portalText(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w500,
@@ -374,10 +635,9 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
   Widget _buildTopAppBar() {
     final isCustomer = _selectedTab == 0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.98),
-        border: const Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
@@ -390,9 +650,8 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
               height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: const Color(0xFFEEEDF0),
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: SvgPicture.asset(
                 'assets/icons/top_bar/ic_top_menu.svg',
@@ -406,76 +665,30 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: portalText(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF0F172A),
-                      height: 1.15,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: isCustomer ? 'Customer ' : 'Doctor ',
-                      ),
-                      const TextSpan(
-                        text: 'OP',
-                        style: TextStyle(
-                          color: Color(0xFF2563EB),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
+                Text(
+                  isCustomer ? 'Customer Bookings' : 'Doctor Bookings',
+                  style: portalText(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.15,
                   ),
                 ),
-                const SizedBox(height: 1),
                 Text(
-                  'Healthcare Outpatient',
+                  isCustomer
+                      ? 'Customer referred OP bookings'
+                      : 'Doctor referred OP bookings',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => _snack('Notifications'),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  const Icon(
-                    Icons.notifications_none_rounded,
-                    size: 17,
-                    color: Color(0xFF64748B),
-                  ),
-                  Positioned(
-                    top: 7,
-                    right: 8,
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF43F5E),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const TopNotificationButton(),
         ],
       ),
     );
@@ -706,115 +919,151 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final itemWidth = (constraints.maxWidth - (3 * 6)) / 4;
+        final periodSelected = _periodOptions.contains(_timeFilter);
+        final periodLabel = periodSelected ? _timeFilter : 'Period';
+        final extraFilters = [
+          _revenueFilterKey,
+          _dateFilterKey,
+          _monthFilterKey,
+        ];
+
+        Widget chip({
+          required bool selected,
+          required String label,
+          required IconData icon,
+          required VoidCallback onTap,
+          VoidCallback? onClear,
+          bool showClear = false,
+        }) {
+          return GestureDetector(
+            onTap: onTap,
+            child: Container(
+              width: itemWidth,
+              height: 32,
+              padding: EdgeInsets.only(
+                left: 6,
+                right: showClear ? 4 : 6,
+              ),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? const Color(0xFF26204A) : Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: selected
+                      ? const Color(0xFF26204A)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 13,
+                    color: selected ? Colors.white : const Color(0xFF64748B),
+                  ),
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 11.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                  if (showClear) ...[
+                    const SizedBox(width: 2),
+                    GestureDetector(
+                      onTap: onClear,
+                      behavior: HitTestBehavior.opaque,
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ] else ...[
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color:
+                          selected ? Colors.white : const Color(0xFF64748B),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
+
         return SizedBox(
           height: 32,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                for (var i = 0; i < _timeFilterOptions.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Builder(
-                    builder: (_) {
-                      final option = _timeFilterOptions[i];
-                      final isDate = option == _dateFilterKey;
-                      final isMonth = option == _monthFilterKey;
-                      final selected = _timeFilter == option;
-                      final showClear = selected &&
-                          ((isDate &&
-                                  _customFrom != null &&
-                                  _customTo != null) ||
-                              (isMonth && _customFrom != null));
-                      final label = isDate
-                          ? _dateChipLabel()
-                          : (isMonth ? _monthChipLabel() : option);
-                      return GestureDetector(
-                        onTap: () async {
-                          if (isDate) {
-                            await _pickCustomDateRange();
-                            return;
-                          }
-                          if (isMonth) {
-                            await _pickMonthFilter();
-                            return;
-                          }
-                          if (_timeFilter == option) return;
-                          setState(() {
-                            _timeFilter = option;
-                            _customFrom = null;
-                            _customTo = null;
-                          });
-                          _loadBookings();
-                        },
-                        child: Container(
-                          constraints: BoxConstraints(minWidth: itemWidth),
-                          padding: EdgeInsets.only(
-                            left: 12,
-                            right: showClear ? 8 : 12,
-                          ),
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? const Color(0xFF26204A)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: selected
-                                  ? const Color(0xFF26204A)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isDate || isMonth) ...[
-                                Icon(
-                                  isDate
-                                      ? Icons.date_range_rounded
-                                      : Icons.calendar_month_rounded,
-                                  size: 13,
-                                  color: selected
-                                      ? Colors.white
-                                      : const Color(0xFF64748B),
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Text(
-                                label,
-                                style: portalText(
-                                  fontSize: 11.5,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: selected
-                                      ? Colors.white
-                                      : const Color(0xFF64748B),
-                                ),
-                              ),
-                              if (showClear) ...[
-                                const SizedBox(width: 4),
-                                GestureDetector(
-                                  onTap: _clearCustomFilter,
-                                  behavior: HitTestBehavior.opaque,
-                                  child: const Icon(
-                                    Icons.close_rounded,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+          width: constraints.maxWidth,
+          child: Row(
+            children: [
+              chip(
+                selected: periodSelected,
+                label: periodLabel,
+                icon: Icons.schedule_rounded,
+                onTap: _pickPeriodFilter,
+              ),
+              for (final option in extraFilters) ...[
+                const SizedBox(width: 6),
+                Builder(
+                  builder: (_) {
+                    final isDate = option == _dateFilterKey;
+                    final isMonth = option == _monthFilterKey;
+                    final isRevenue = option == _revenueFilterKey;
+                    final isSelected = isRevenue
+                        ? _hasRevenueFilter
+                        : _timeFilter == option;
+                    final showClear = isRevenue
+                        ? _hasRevenueFilter
+                        : (isSelected &&
+                            ((isDate &&
+                                    _customFrom != null &&
+                                    _customTo != null) ||
+                                (isMonth && _customFrom != null)));
+                    final label = isDate
+                        ? _dateChipLabel()
+                        : (isMonth
+                            ? _monthChipLabel()
+                            : (isRevenue ? _revenueChipLabel() : option));
+                    return chip(
+                      selected: isSelected,
+                      label: label,
+                      icon: isDate
+                          ? Icons.date_range_rounded
+                          : (isMonth
+                              ? Icons.calendar_month_rounded
+                              : Icons.account_balance_wallet_outlined),
+                      showClear: showClear,
+                      onClear: isRevenue
+                          ? _clearRevenueFilter
+                          : _clearCustomFilter,
+                      onTap: () async {
+                        if (isRevenue) {
+                          await _pickRevenueFilter();
+                          return;
+                        }
+                        if (isDate) {
+                          await _pickCustomDateRange();
+                          return;
+                        }
+                        if (isMonth) await _pickMonthFilter();
+                      },
+                    );
+                  },
+                ),
               ],
-            ),
+            ],
           ),
         );
       },
@@ -1414,22 +1663,18 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
   }
 
   Widget _buildBookingCard(OpCustomerBookingUi b) {
-    final isPaid = b.paymentStatus == 'PAID';
-    final isPartial = b.paymentStatus == 'PARTIAL';
+    final isFreeRevisitZero = b.isFreeRevisitZero;
+    final payStatus = b.paymentStatus == 'UNPAID' ? 'PENDING' : b.paymentStatus;
+    final isPaid = isFreeRevisitZero || payStatus == 'PAID';
+    final isPartial = !isFreeRevisitZero && payStatus == 'PARTIAL';
+    final badgeLabel = isFreeRevisitZero ? 'FREE REVISIT' : payStatus;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFF1F5F9)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1438,38 +1683,24 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      b.id,
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0F172A),
-                        letterSpacing: 0.3,
-                      ),
-                    ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3.5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  b.id,
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: 0.3,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    b.bookingDate,
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1495,21 +1726,28 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 5.5,
-                      height: 5.5,
-                      decoration: BoxDecoration(
-                        color: isPaid
-                            ? const Color(0xFF10B981)
-                            : (isPartial
-                                ? const Color(0xFFD97706)
-                                : const Color(0xFFEF4444)),
-                        shape: BoxShape.circle,
+                    if (isFreeRevisitZero)
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        size: 11,
+                        color: Color(0xFF059669),
+                      )
+                    else
+                      Container(
+                        width: 5.5,
+                        height: 5.5,
+                        decoration: BoxDecoration(
+                          color: isPaid
+                              ? const Color(0xFF10B981)
+                              : (isPartial
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFFEF4444)),
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
                     const SizedBox(width: 4),
                     Text(
-                      b.paymentStatus,
+                      badgeLabel,
                       style: portalText(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,
@@ -1768,157 +2006,109 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
           ],
           const SizedBox(height: 10),
 
-          if (b.breakdownText.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Text(
-                b.breakdownText,
-                style: portalText(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF475569),
-                  height: 1.35,
+          if (!b.isCustomerReferral && b.isWithin48Hours) ...[
+            _buildDoctor48HoursStrip(),
+          ] else ...[
+            if (b.breakdownText.isNotEmpty)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
                 ),
-              ),
-            ),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                b.isCustomerReferral
-                    ? 'Customer Payable (Total):'
-                    : 'Doctor Payable (Total):',
-                style: portalText(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0F172A),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
-              ),
-              Text(
-                b.customerPayable,
-                style: portalText(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  color: const Color(0xFF0F172A),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: b.isSettled ? const Color(0xFFECFDF5) : const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: b.isSettled ? const Color(0xFFA7F3D0) : const Color(0xFFFECACA),
-              ),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  b.isSettled ? 'Paid at: ${b.settledAt}' : 'To Pay: ${b.customerPayable}',
+                child: Text(
+                  b.breakdownText,
                   style: portalText(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: b.isSettled ? const Color(0xFF065F46) : const Color(0xFFDC2626),
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF475569),
+                    height: 1.35,
                   ),
                 ),
-                const Spacer(),
-                Row(
-                  children: [
-                    Icon(
-                      b.isSettled ? Icons.check_circle_rounded : Icons.pending_outlined,
-                      size: 13,
-                      color: b.isSettled ? const Color(0xFF059669) : const Color(0xFFDC2626),
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      b.isSettled ? 'Settled' : 'PENDING',
-                      style: portalText(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: b.isSettled ? const Color(0xFF059669) : const Color(0xFFDC2626),
-                      ),
-                    ),
-                  ],
+              ),
+
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  b.isCustomerReferral
+                      ? 'Customer Payable (Total):'
+                      : 'Receivables (Total):',
+                  style: portalText(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+                Text(
+                  b.customerPayable,
+                  style: portalText(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: const Color(0xFF0F172A),
+                  ),
                 ),
               ],
             ),
-          ),
+          ],
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          _buildCardPayoutBar(b),
+
+          const SizedBox(height: 8),
           const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
-          const SizedBox(height: 10),
-
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: b.payoutStatus == 'PAID'
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: b.payoutStatus == 'PAID'
-                                ? const Color(0xFF10B981)
-                                : const Color(0xFFEF4444),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          b.payoutStatus,
-                          style: portalText(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                            color: b.payoutStatus == 'PAID'
-                                ? const Color(0xFF059669)
-                                : const Color(0xFFDC2626),
-                          ),
-                        ),
-                      ],
-                    ),
+              Expanded(
+                child: Text(
+                  b.bookingDate,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Payout: ${b.payoutPercentage}',
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
+                ),
               ),
+              const SizedBox(width: 8),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (!b.isCustomerReferral) ...[
+                    GestureDetector(
+                      onTap: () => _downloadDoctorBooking(b),
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(0xFFA7F3D0),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.file_download_outlined,
+                          size: 17,
+                          color: Color(0xFF059669),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   GestureDetector(
                     onTap: () => _showBookingDetails(b),
                     behavior: HitTestBehavior.opaque,
@@ -1960,6 +2150,305 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _downloadDoctorBooking(OpCustomerBookingUi b) async {
+    if (b.isWithin48Hours) {
+      _snack('Download will be available after 48 hours');
+      return;
+    }
+    final action = await OpCsvDelivery.showActionSheet(
+      context: context,
+      title: 'Download Doctor Receivables',
+      subtitle: 'Download or share receivables CSV for ${b.id}',
+    );
+    if (action == null || !mounted) return;
+    try {
+      final path = await OpCustomerExport.exportDoctorBookings(
+        bookings: [b],
+        action: action,
+      );
+      if (!mounted) return;
+      if (action == OpCsvAction.share) {
+        _snack('Doctor receivables CSV shared');
+      } else {
+        _snack(
+          path == null || path.isEmpty
+              ? 'Doctor receivables CSV downloaded'
+              : 'Saved: ${path.split('/').last}',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _snack('Failed to download: $e');
+    }
+  }
+
+  Widget _buildDoctor48HoursStrip() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.schedule_rounded,
+            size: 13.5,
+            color: Color(0xFFB45309),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Consolidation will update in 48hrs',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: portalText(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFFB45309),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Text(
+              'Receivables',
+              style: portalText(
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF92400E),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCardPayoutBar(OpCustomerBookingUi b) {
+    final isFreeZero = b.isTotalPayableZero && b.isFreeRevisit;
+    final isDiscZero = b.isTotalPayableZero && b.isDiscountAdjusted;
+    final isFirstUpdate =
+        b.isTotalPayableZero && !isFreeZero && !isDiscZero;
+
+    final (bg, border, textColor) = b.isSettled
+        ? (
+            const Color(0xFFECFDF5),
+            const Color(0xFFA7F3D0),
+            const Color(0xFF065F46),
+          )
+        : isFreeZero
+            ? (
+                const Color(0xFFECFDF5),
+                const Color(0xFFA7F3D0),
+                const Color(0xFF047857),
+              )
+            : isDiscZero
+                ? (
+                    const Color(0xFFF8FAFC),
+                    const Color(0xFFCBD5E1),
+                    const Color(0xFF475569),
+                  )
+                : isFirstUpdate
+                    ? (
+                        const Color(0xFFEEF2FF),
+                        const Color(0xFFC7D2FE),
+                        const Color(0xFF4338CA),
+                      )
+                    : (
+                        const Color(0xFFFEF2F2),
+                        const Color(0xFFFECACA),
+                        const Color(0xFFDC2626),
+                      );
+
+    final Widget leftContent;
+    if (b.isSettled) {
+      leftContent = Text(
+        'Paid at: ${b.settledAt}',
+        style: portalText(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      );
+    } else if (isDiscZero) {
+      leftContent = Text(
+        '₹0 · Discount adjusted',
+        style: portalText(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      );
+    } else if (isFreeZero) {
+      leftContent = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Free Revisit · No payment needed',
+            style: portalText(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: textColor,
+            ),
+          ),
+          if (b.freeRevisitTill.isNotEmpty) ...[
+            const SizedBox(height: 1),
+            Text(
+              'Validity active till ${b.freeRevisitTill}',
+              style: portalText(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF059669),
+              ),
+            ),
+          ],
+        ],
+      );
+    } else if (isFirstUpdate) {
+      leftContent = Text(
+        !b.isCustomerReferral && b.isWithin48Hours
+            ? 'Receivables updating in 48hrs'
+            : 'First Update ${b.isCustomerReferral ? 'Customer' : 'Doctor'}',
+        style: portalText(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      );
+    } else {
+      leftContent = Text(
+        'To Pay: ${b.customerPayable}',
+        style: portalText(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: leftContent),
+          const SizedBox(width: 8),
+          if (b.isSettled) ...[
+            const Icon(
+              Icons.check_circle_rounded,
+              size: 13,
+              color: Color(0xFF059669),
+            ),
+            const SizedBox(width: 3),
+            Text(
+              'Settled',
+              style: portalText(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF059669),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () => _showUpdatePaymentSheet(b),
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF059669),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'Paid',
+                  style: portalText(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ] else if (b.isNoPayable)
+            GestureDetector(
+              onTap: () => _showUpdatePaymentSheet(b),
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 12,
+                      color: Color(0xFF059669),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'NO PAYABLE',
+                      style: portalText(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF059669),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            GestureDetector(
+              onTap: () => _showUpdatePaymentSheet(b),
+              behavior: HitTestBehavior.opaque,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.pending_outlined,
+                    size: 13,
+                    color: Color(0xFFDC2626),
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    'PENDING',
+                    style: portalText(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFDC2626),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -2600,7 +3089,19 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
                           _modalRow('Appt. Date:', '18/11/26'),
                           _modalRow('Total Amount:', b.totalAmount),
                           _modalRow('Payout:', b.payoutPercentage),
-                          _modalRow('To Pay:', b.customerPayable),
+                          _modalRow(
+                            'To Pay:',
+                            b.isTotalPayableZero && b.isFreeRevisit
+                                ? 'Free Revisit · No payment needed'
+                                : (b.isTotalPayableZero && b.isDiscountAdjusted
+                                    ? '₹0 · Discount adjusted'
+                                    : b.customerPayable),
+                          ),
+                          if (b.isFreeRevisit && b.freeRevisitTill.isNotEmpty)
+                            _modalRow(
+                              'Validity:',
+                              'Active till ${b.freeRevisitTill}',
+                            ),
                           Padding(
                             padding: const EdgeInsets.only(bottom: 2),
                             child: Row(
@@ -2622,22 +3123,27 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: b.payoutStatus == 'PAID'
+                                    color: (b.payoutStatus == 'PAID' ||
+                                            b.isNoPayable)
                                         ? const Color(0xFFECFDF5)
                                         : const Color(0xFFFEF2F2),
                                     borderRadius: BorderRadius.circular(4),
                                     border: Border.all(
-                                      color: b.payoutStatus == 'PAID'
+                                      color: (b.payoutStatus == 'PAID' ||
+                                              b.isNoPayable)
                                           ? const Color(0xFFA7F3D0)
                                           : const Color(0xFFFECACA),
                                     ),
                                   ),
                                   child: Text(
-                                    b.payoutStatus,
+                                    b.isNoPayable
+                                        ? 'NO PAYABLE'
+                                        : b.payoutStatus,
                                     style: portalText(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w700,
-                                      color: b.payoutStatus == 'PAID'
+                                      color: (b.payoutStatus == 'PAID' ||
+                                              b.isNoPayable)
                                           ? const Color(0xFF059669)
                                           : const Color(0xFFDC2626),
                                     ),
@@ -2988,7 +3494,626 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
     final v = ui.trim().toLowerCase();
     if (v == 'paid') return 'Paid';
     if (v == 'partial') return 'Partial';
-    return 'Due';
+    return 'Due'; // Pending / Due
+  }
+
+  static const String _selectPaymentTypeLabel = 'Select Payment Type';
+  static const String _selectPaymentStatusLabel = 'Select Payment Status';
+  static const List<String> _paymentTypeOptions = [
+    _selectPaymentTypeLabel,
+    'Cash',
+    'Online',
+    'Wallet',
+  ];
+  static const List<String> _paymentStatusOptions = [
+    _selectPaymentStatusLabel,
+    'Pending',
+    'Partial',
+    'Paid',
+  ];
+
+  Future<void> _pickPaymentOption({
+    required BuildContext sheetContext,
+    required String title,
+    required List<String> items,
+    required String selected,
+    required ValueChanged<String> onPicked,
+  }) async {
+    final picked = await PortalFilterPickers.showOptions(
+      context: sheetContext,
+      title: title,
+      subtitle: 'Select an option',
+      icon: Icons.tune_rounded,
+      items: items,
+      selected: selected,
+    );
+    if (picked != null) onPicked(picked);
+  }
+
+  Widget _buildPaymentDropdownField({
+    required String label,
+    required String value,
+    required String placeholder,
+    required bool hasError,
+    required VoidCallback onTap,
+  }) {
+    final isPlaceholder = value == placeholder;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 14,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                style: portalText(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: hasError
+                    ? const Color(0xFFEF4444)
+                    : const Color(0xFFCBD5E1),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight: isPlaceholder
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          color: isPlaceholder
+                              ? const Color(0xFF64748B)
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: Color(0xFF64748B),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPaymentHeaderMeta(OpCustomerBookingUi b) {
+    final phone = b.referredByPhone.trim();
+    final org = b.orgName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final addr = b.address.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final showPhone = phone.isNotEmpty && phone != 'N/A';
+    final showOrg = org.isNotEmpty;
+    final showAddr =
+        addr.isNotEmpty && addr.toLowerCase() != org.toLowerCase();
+
+    return Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          b.referredByName,
+          style: portalText(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF4F46E5),
+          ),
+        ),
+        if (showPhone) _paymentMetaChip(Icons.phone_outlined, phone),
+        if (showOrg) _paymentMetaChip(Icons.apartment_rounded, org),
+        if (showAddr) _paymentMetaChip(Icons.location_on_outlined, addr),
+      ],
+    );
+  }
+
+  Widget _paymentMetaChip(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12.5, color: const Color(0xFF64748B)),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(
+            text,
+            style: portalText(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPaymentStatusBanner(OpCustomerBookingUi b) {
+    final isPaid = b.isSettled || b.payoutStatus == 'PAID';
+    final isNoPayable = b.isNoPayable;
+    final isPartial = !isPaid && !isNoPayable && b.payoutStatus == 'PARTIAL';
+    final isGreen = isPaid || isNoPayable;
+    final bg = isGreen
+        ? const Color(0xFFECFDF5)
+        : (isPartial ? const Color(0xFFFFFBEB) : const Color(0xFFFEF2F2));
+    final border = isGreen
+        ? const Color(0xFFA7F3D0)
+        : (isPartial ? const Color(0xFFFDE68A) : const Color(0xFFFECACA));
+    final accent = isGreen
+        ? const Color(0xFF059669)
+        : (isPartial ? const Color(0xFFD97706) : const Color(0xFFDC2626));
+    final icon = isGreen
+        ? Icons.verified_rounded
+        : (isPartial ? Icons.timelapse_rounded : Icons.error_outline_rounded);
+    final statusText = isPaid
+        ? 'Payment Settled'
+        : isNoPayable
+            ? (b.isFreeRevisitZero
+                ? 'Free Revisit · No Payable'
+                : 'No Payable')
+            : (isPartial ? 'Partial Payment' : 'Pending Payment');
+    final rightLabel = isPaid
+        ? (b.settledAt.isNotEmpty ? b.settledAt : 'Paid: ${b.alreadyPaid}')
+        : isNoPayable
+            ? (b.isFreeRevisit && b.freeRevisitTill.isNotEmpty
+                ? 'Validity till ${b.freeRevisitTill}'
+                : '₹0 Payable')
+            : 'Remaining: ${b.remainingToPay}';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 14, color: accent),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            statusText,
+            style: portalText(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: accent,
+            ),
+          ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: border),
+            ),
+            child: Text(
+              rightLabel,
+              style: portalText(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQrPlaceholderBox({required bool isOnlineSelected}) {
+    return CustomPaint(
+      foregroundPainter: const OpDashedRRectPainter(
+        color: Color(0xFFCBD5E1),
+        radius: 12,
+        strokeWidth: 1.3,
+        dash: 5,
+        gap: 4,
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        alignment: Alignment.center,
+        child: isOnlineSelected
+            ? Text(
+                'Referral QR code is not available.',
+                textAlign: TextAlign.center,
+                style: portalText(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF64748B),
+                  height: 1.4,
+                ),
+              )
+            : Text.rich(
+                TextSpan(
+                  style: portalText(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
+                    height: 1.4,
+                  ),
+                  children: [
+                    const TextSpan(text: 'Select the Payment Type '),
+                    TextSpan(
+                      text: '"Online"',
+                      style: portalText(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0891B2),
+                      ),
+                    ),
+                    const TextSpan(text: ' to view the referral QR code.'),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+              ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryBreakdownRow({
+    required String category,
+    required String label,
+    required String rateText,
+    required String amountText,
+    required String payableText,
+  }) {
+    final (bg, border, accent, icon) = switch (category) {
+      'service' => (
+          const Color(0xFFEFF6FF),
+          const Color(0xFFBFDBFE),
+          const Color(0xFF1D4ED8),
+          Icons.design_services_outlined,
+        ),
+      'pharmacy' => (
+          const Color(0xFFF0FDF4),
+          const Color(0xFFBBF7D0),
+          const Color(0xFF15803D),
+          Icons.medication_outlined,
+        ),
+      'lab' => (
+          const Color(0xFFFAF5FF),
+          const Color(0xFFE9D5FF),
+          const Color(0xFF7E22CE),
+          Icons.science_outlined,
+        ),
+      _ => (
+          const Color(0xFFFFFBEB),
+          const Color(0xFFFDE68A),
+          const Color(0xFFB45309),
+          Icons.payments_outlined,
+        ),
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 13.5, color: accent),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: portalText(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                  TextSpan(
+                    text: '($rateText)',
+                    style: portalText(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: accent.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$amountText → ',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: accent.withValues(alpha: 0.8),
+                  ),
+                ),
+                TextSpan(
+                  text: payableText,
+                  style: portalText(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUpdatePaymentSummaryCard(OpCustomerBookingUi b) {
+    final isCustomer = b.isCustomerReferral;
+    final cardBg =
+        isCustomer ? const Color(0xFFF3F6FF) : const Color(0xFFFAF5FF);
+    final cardBorder =
+        isCustomer ? const Color(0xFFC7D2FE) : const Color(0xFFE9D5FF);
+    final labelColor =
+        isCustomer ? const Color(0xFF4F46E5) : const Color(0xFF7E22CE);
+    final amountColor =
+        isCustomer ? const Color(0xFF4338CA) : const Color(0xFF7E22CE);
+    final totalBg =
+        isCustomer ? const Color(0xFFEEF2FF) : const Color(0xFFFAF5FF);
+    final totalBorder =
+        isCustomer ? const Color(0xFFC7D2FE) : const Color(0xFFE9D5FF);
+
+    num n(dynamic v) => v is num ? v : (num.tryParse('$v') ?? 0);
+    String trimNum(num v) =>
+        v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+
+    final raw = b.rawJson;
+    final rows = <Widget>[];
+    if (raw != null) {
+      const specs = [
+        (key: 'service', label: 'Service', altAmtKey: null),
+        (key: 'pharmacy', label: 'Pharmacy', altAmtKey: 'medicineTotal'),
+        (key: 'lab', label: 'Lab', altAmtKey: 'labTotal'),
+        (key: 'fees', label: 'Fees', altAmtKey: null),
+      ];
+      for (final spec in specs) {
+        final k = spec.key;
+        final amt = n(
+          raw['${k}Amount'] ??
+              (spec.altAmtKey != null ? raw[spec.altAmtKey] : null),
+        );
+        final pay = n(raw['${k}Payable']);
+        if (amt <= 0 && pay <= 0) continue;
+        final gross = raw['${k}Gross'] != null ? n(raw['${k}Gross']) : amt;
+        final disc = n(raw['${k}DiscountGiven']);
+        final pctVal = trimNum(n(raw['${k}CommissionPct']));
+        final pctType = (raw['${k}CommissionType'] ?? '%').toString();
+        final rateText = pctType == '₹' ? '₹$pctVal' : '$pctVal%';
+        final amountText =
+            '₹${trimNum(gross)}${disc > 0 ? ' − ₹${trimNum(disc)} disc' : ''}';
+        rows.add(
+          _buildSummaryBreakdownRow(
+            category: k,
+            label: spec.label,
+            rateText: rateText,
+            amountText: amountText,
+            payableText: '₹${trimNum(pay)}',
+          ),
+        );
+      }
+    }
+
+    final breakdownLines = b.breakdownText
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'PATIENT',
+                      style: portalText(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: labelColor,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      b.patientName,
+                      style: portalText(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    isCustomer ? 'CUSTOMER PAYABLE' : 'DOCTOR PAYABLE',
+                    style: portalText(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: labelColor,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    b.customerPayable,
+                    style: portalText(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: amountColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              children: [
+                if (rows.isNotEmpty)
+                  for (final row in rows) ...[
+                    row,
+                    const SizedBox(height: 6),
+                  ]
+                else if (breakdownLines.isNotEmpty)
+                  for (final line in breakdownLines) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Text(
+                        line,
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ]
+                else if (b.serviceAmount.isNotEmpty) ...[
+                  _buildSummaryBreakdownRow(
+                    category: 'service',
+                    label: 'Service',
+                    rateText: b.payoutPercentage,
+                    amountText: b.serviceAmount,
+                    payableText: b.serviceReceived,
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: totalBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: totalBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        'TOTAL:',
+                        style: portalText(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: amountColor,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        b.customerPayable,
+                        style: portalText(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: amountColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showUpdatePaymentSheet(OpCustomerBookingUi b) {
@@ -2999,501 +4124,233 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
           ? b.customerPayable.replaceAll('₹', '').replaceAll(',', '').trim()
           : remainingRaw,
     );
-    final alreadyPaidRaw =
-        b.alreadyPaid.replaceAll('₹', '').replaceAll(',', '').trim();
-    final alreadyPaidNum = num.tryParse(alreadyPaidRaw) ?? 0;
-    String selectedPayType = 'Online';
-    String selectedPayStatus = b.isSettled
-        ? 'Paid'
-        : (alreadyPaidNum > 0 ? 'Partial' : 'Due');
+    String selectedPayType = _selectPaymentTypeLabel;
+    String selectedPayStatus = _selectPaymentStatusLabel;
+    String? validationError;
     bool isSubmitting = false;
-    final breakdownLines = b.breakdownText
-        .split('\n')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
     final qrPath = b.paymentQrImage.trim();
     final qrUrl = _paymentQrUrl(qrPath);
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          final showQr = qrUrl.isNotEmpty &&
-              _apiPaymentType(selectedPayType) == 'online';
+          final isOnlineSelected = selectedPayType == 'Online';
+          final showQr = isOnlineSelected && qrUrl.isNotEmpty;
+          final viewInsets = MediaQuery.viewInsetsOf(ctx);
+          final maxH = MediaQuery.sizeOf(ctx).height * 0.88 -
+              viewInsets.bottom;
 
-          return Container(
-            margin: EdgeInsets.only(
-              left: 14,
-              right: 14,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x26000000),
-                  blurRadius: 25,
-                  offset: Offset(0, 10),
+          return AnimatedPadding(
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            padding: EdgeInsets.only(bottom: viewInsets.bottom),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                constraints: BoxConstraints(
+                  maxHeight: maxH.clamp(320.0, 900.0),
                 ),
-              ],
-            ),
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF4F46E5),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.payments_outlined,
-                            size: 22,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Update Payment',
-                                style: portalText(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF0F172A),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                b.referredByName,
-                                style: portalText(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: const Color(0xFF64748B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed:
-                              isSubmitting ? null : () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ],
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x26000000),
+                      blurRadius: 25,
+                      offset: Offset(0, 10),
                     ),
-                  ),
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xFFF1F5F9),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEEF2FF),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFE0E7FF)),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF4F46E5),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.payments_outlined,
+                              size: 22,
+                              color: Colors.white,
+                            ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${b.isCustomerReferral ? 'Customer' : 'Doctor'}: ${b.referredByName}',
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Update Payment',
+                                  style: portalText(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                _buildPaymentHeaderMeta(b),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            color: const Color(0xFF94A3B8),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFF1F5F9),
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildUpdatePaymentSummaryCard(b),
+                            const SizedBox(height: 12),
+                            _buildPaymentStatusBanner(b),
+                            const SizedBox(height: 14),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 10,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        height: 14,
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              'PAYMENT NEED TO PAY (₹)',
+                                              style: portalText(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: const Color(0xFF64748B),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: const Color(0xFFCBD5E1),
+                                          ),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        alignment: Alignment.centerLeft,
+                                        child: TextField(
+                                          controller: payAmountController,
+                                          keyboardType: TextInputType.number,
+                                          onChanged: (_) =>
+                                              setSheetState(() {}),
                                           style: portalText(
-                                            fontSize: 12,
+                                            fontSize: 13,
                                             fontWeight: FontWeight.w700,
                                             color: const Color(0xFF0F172A),
                                           ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          b.isCustomerReferral
-                                              ? 'CUSTOMER PAYABLE'
-                                              : 'DOCTOR PAYABLE',
-                                          style: portalText(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: const Color(0xFF4F46E5),
+                                          decoration: const InputDecoration(
+                                            border: InputBorder.none,
+                                            isDense: true,
+                                            contentPadding: EdgeInsets.zero,
                                           ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          b.customerPayable,
-                                          style: portalText(
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.w900,
-                                            color: const Color(0xFF312E81),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        'Patient',
-                                        style: portalText(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF64748B),
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
+                                      const SizedBox(height: 4),
                                       Text(
-                                        b.patientName,
+                                        'Pending: ${b.remainingToPay}',
                                         style: portalText(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: const Color(0xFF0F172A),
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFFDC2626),
                                         ),
                                       ),
                                     ],
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              if (breakdownLines.isNotEmpty)
-                                ...breakdownLines.map(
-                                  (line) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    child: Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: line.toLowerCase().startsWith(
-                                                  'service',
-                                                )
-                                            ? Colors.white
-                                            : const Color(0xFFFEF9C3),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: line.toLowerCase().startsWith(
-                                                    'service',
-                                                  )
-                                              ? const Color(0xFFC7D2FE)
-                                              : const Color(0xFFFDE047),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        line,
-                                        style: portalText(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFF92400E),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else if (b.serviceAmount.isNotEmpty)
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: const Color(0xFFC7D2FE),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'Service: ${b.serviceAmount} -> ${b.serviceReceived}',
-                                    style: portalText(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF3730A3),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 11,
+                                  child: _buildPaymentDropdownField(
+                                    label: 'PAYMENT TYPE',
+                                    value: selectedPayType,
+                                    placeholder: _selectPaymentTypeLabel,
+                                    hasError: validationError != null &&
+                                        selectedPayType ==
+                                            _selectPaymentTypeLabel,
+                                    onTap: () => _pickPaymentOption(
+                                      sheetContext: ctx,
+                                      title: _selectPaymentTypeLabel,
+                                      items: _paymentTypeOptions,
+                                      selected: selectedPayType,
+                                      onPicked: (v) => setSheetState(() {
+                                        selectedPayType = v;
+                                        validationError = null;
+                                      }),
                                     ),
                                   ),
                                 ),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 11,
+                                  child: _buildPaymentDropdownField(
+                                    label: 'PAYMENT STATUS',
+                                    value: selectedPayStatus,
+                                    placeholder: _selectPaymentStatusLabel,
+                                    hasError: validationError != null &&
+                                        selectedPayStatus ==
+                                            _selectPaymentStatusLabel,
+                                    onTap: () => _pickPaymentOption(
+                                      sheetContext: ctx,
+                                      title: _selectPaymentStatusLabel,
+                                      items: _paymentStatusOptions,
+                                      selected: selectedPayStatus,
+                                      onPicked: (v) => setSheetState(() {
+                                        selectedPayStatus = v;
+                                        validationError = null;
+                                      }),
+                                    ),
+                                  ),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: const Color(0xFFC7D2FE),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      'TOTAL:',
-                                      style: portalText(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: const Color(0xFF3730A3),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Text(
-                                      b.customerPayable,
-                                      style: portalText(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w900,
-                                        color: const Color(0xFF3730A3),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'PAYMENT NEED TO PAY (₹)',
-                                    style: portalText(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    child: TextField(
-                                      controller: payAmountController,
-                                      keyboardType: TextInputType.number,
-                                      onChanged: (_) => setSheetState(() {}),
-                                      style: portalText(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF0F172A),
-                                      ),
-                                      decoration: const InputDecoration(
-                                        border: InputBorder.none,
-                                        isDense: true,
-                                        contentPadding: EdgeInsets.symmetric(
-                                          vertical: 12,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          'Pending: ${b.remainingToPay}',
-                                          style: portalText(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFFDC2626),
-                                          ),
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap: () {
-                                          setSheetState(() {
-                                            payAmountController.text = b
-                                                .remainingToPay
-                                                .replaceAll('₹', '')
-                                                .replaceAll(',', '')
-                                                .trim();
-                                          });
-                                        },
-                                        child: Text(
-                                          'Set Full',
-                                          style: portalText(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF2563EB),
-                                          ).copyWith(
-                                            decoration:
-                                                TextDecoration.underline,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'PAYMENT TYPE',
-                                    style: portalText(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    child: DropdownButtonHideUnderline(
-                                      child: DropdownButton<String>(
-                                        value: selectedPayType,
-                                        isExpanded: true,
-                                        style: portalText(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFF0F172A),
-                                        ),
-                                        items: const [
-                                          DropdownMenuItem(
-                                            value: 'Cash',
-                                            child: Text('Cash'),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Online',
-                                            child: Text('Online'),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Wallet',
-                                            child: Text('Wallet'),
-                                          ),
-                                        ],
-                                        onChanged: (v) {
-                                          if (v != null) {
-                                            setSheetState(
-                                              () => selectedPayType = v,
-                                            );
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'PAYMENT STATUS',
-                                    style: portalText(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    child: DropdownButtonHideUnderline(
-                                      child: DropdownButton<String>(
-                                        value: selectedPayStatus,
-                                        isExpanded: true,
-                                        style: portalText(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFF0F172A),
-                                        ),
-                                        items: const [
-                                          DropdownMenuItem(
-                                            value: 'Due',
-                                            child: Text('Due'),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Partial',
-                                            child: Text('Partial'),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Paid',
-                                            child: Text('Paid'),
-                                          ),
-                                        ],
-                                        onChanged: (v) {
-                                          if (v != null) {
-                                            setSheetState(
-                                              () => selectedPayStatus = v,
-                                            );
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                        const SizedBox(height: 14),
                         if (showQr) ...[
-                          const SizedBox(height: 14),
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
@@ -3610,93 +4467,147 @@ class _OpCustomerBookingScreenState extends State<OpCustomerBookingScreen> {
                               ],
                             ),
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xFFF1F5F9),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: ElevatedButton.icon(
-                        onPressed: isSubmitting
-                            ? null
-                            : () async {
-                                final amtText =
-                                    payAmountController.text.trim();
-                                final amt = num.tryParse(amtText) ?? 0;
-                                final bookingId = b.apiBookingId.isNotEmpty
-                                    ? b.apiBookingId
-                                    : b.id;
-                                final status =
-                                    _apiPaymentStatus(selectedPayStatus);
-                                final type = _apiPaymentType(selectedPayType);
-                                setSheetState(() => isSubmitting = true);
-                                try {
-                                  if (b.isCustomerReferral) {
-                                    await _remote.updateCustomerPayment(
-                                      bookingId: bookingId,
-                                      customerPaymentStatus: status,
-                                      customerReferralPaidAmount: amt,
-                                      paymentType: type,
-                                    );
-                                  } else {
-                                    await _remote.updateDoctorPayment(
-                                      bookingId: bookingId,
-                                      doctorPaymentStatus: status,
-                                      doctorReferralPaidAmount: amt,
-                                      paymentType: type,
-                                    );
-                                  }
-                                  if (!ctx.mounted) return;
-                                  Navigator.pop(ctx);
-                                  _snack(
-                                    'Payment of ₹$amtText saved successfully',
-                                  );
-                                  await _loadBookings(showLoading: false);
-                                } catch (_) {
-                                  if (ctx.mounted) {
-                                    setSheetState(() => isSubmitting = false);
-                                  }
-                                  _snack('Unable to update payment');
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF26204A),
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                        ] else ...[
+                          _buildQrPlaceholderBox(
+                            isOnlineSelected: isOnlineSelected,
                           ),
-                        ),
-                        icon: isSubmitting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                        ],
+                        if (validationError != null) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                size: 15,
+                                color: Color(0xFFDC2626),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  validationError!,
+                                  style: portalText(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFFDC2626),
+                                  ),
                                 ),
-                              )
-                            : const Icon(Icons.check_rounded, size: 16),
-                        label: Text(
-                          isSubmitting ? 'Saving...' : 'Save Payment',
-                          style: portalText(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                              ),
+                            ],
+                          ),
+                        ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFF1F5F9),
+                    ),
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: ElevatedButton.icon(
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    if (selectedPayType ==
+                                        _selectPaymentTypeLabel) {
+                                      setSheetState(
+                                        () => validationError =
+                                            'Please select Payment Type',
+                                      );
+                                      return;
+                                    }
+                                    if (selectedPayStatus ==
+                                        _selectPaymentStatusLabel) {
+                                      setSheetState(
+                                        () => validationError =
+                                            'Please select Payment Status',
+                                      );
+                                      return;
+                                    }
+                                    final amtText =
+                                        payAmountController.text.trim();
+                                    final amt = num.tryParse(amtText) ?? 0;
+                                    final bookingId = b.apiBookingId.isNotEmpty
+                                        ? b.apiBookingId
+                                        : b.id;
+                                    final status =
+                                        _apiPaymentStatus(selectedPayStatus);
+                                    final type =
+                                        _apiPaymentType(selectedPayType);
+                                    setSheetState(() {
+                                      validationError = null;
+                                      isSubmitting = true;
+                                    });
+                                    try {
+                                      if (b.isCustomerReferral) {
+                                        await _remote.updateCustomerPayment(
+                                          bookingId: bookingId,
+                                          customerPaymentStatus: status,
+                                          customerReferralPaidAmount: amt,
+                                          paymentType: type,
+                                        );
+                                      } else {
+                                        await _remote.updateDoctorPayment(
+                                          bookingId: bookingId,
+                                          doctorPaymentStatus: status,
+                                          doctorReferralPaidAmount: amt,
+                                          paymentType: type,
+                                        );
+                                      }
+                                      if (!ctx.mounted) return;
+                                      Navigator.pop(ctx);
+                                      _snack(
+                                        'Payment of ₹$amtText saved successfully',
+                                      );
+                                      await _loadBookings(showLoading: false);
+                                    } catch (_) {
+                                      if (ctx.mounted) {
+                                        setSheetState(
+                                          () => isSubmitting = false,
+                                        );
+                                      }
+                                      _snack('Unable to update payment');
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF26204A),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: isSubmitting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.check_rounded, size: 16),
+                            label: Text(
+                              isSubmitting ? 'Saving...' : 'Save Payment',
+                              style: portalText(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -3803,8 +4714,8 @@ class _CustomerBookingsShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Shimmer(
-      baseColor: Color(0xFFE8EAF0),
-      highlightColor: Color(0xFFF8F9FC),
+      baseColor: Color(0xFFD8DBE4),
+      highlightColor: Color(0xFFF4F5F8),
       child: Column(
         children: [
           _CustomerBookingShimmerCard(),

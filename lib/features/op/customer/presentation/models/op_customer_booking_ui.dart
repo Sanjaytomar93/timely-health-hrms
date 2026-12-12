@@ -4,11 +4,12 @@ class OpCustomerBookingUi {
   const OpCustomerBookingUi({
     required this.id,
     required this.bookingDate,
-    required this.paymentStatus, // 'PAID', 'PARTIAL', 'UNPAID'
+    required this.paymentStatus, // 'PAID', 'PARTIAL', 'PENDING'
     required this.isCustomerReferral, // true: Customer, false: Doctor
     required this.referredByName,
     required this.referredByPhone,
     this.orgName = '',
+    this.address = '',
     required this.patientName,
     required this.patientAgeGender,
     required this.patientPhone,
@@ -36,6 +37,12 @@ class OpCustomerBookingUi {
     this.avatarColor = const Color(0xFF26204A),
     this.apiBookingId = '',
     this.paymentQrImage = '',
+    this.isFreeRevisit = false,
+    this.freeRevisitTill = '',
+    this.isTotalPayableZero = false,
+    this.isFreeRevisitZero = false,
+    this.isDiscountAdjusted = false,
+    this.isWithin48Hours = false,
     this.rawJson,
   });
 
@@ -46,6 +53,7 @@ class OpCustomerBookingUi {
   final String referredByName;
   final String referredByPhone;
   final String orgName;
+  final String address;
   final String patientName;
   final String patientAgeGender;
   final String patientPhone;
@@ -73,7 +81,15 @@ class OpCustomerBookingUi {
   final Color avatarColor;
   final String apiBookingId;
   final String paymentQrImage;
+  final bool isFreeRevisit;
+  final String freeRevisitTill;
+  final bool isTotalPayableZero;
+  final bool isFreeRevisitZero;
+  final bool isDiscountAdjusted;
+  final bool isWithin48Hours;
   final Map<String, dynamic>? rawJson;
+
+  bool get isNoPayable => !isSettled && (isFreeRevisitZero || isDiscountAdjusted);
 
   factory OpCustomerBookingUi.fromJson(Map<String, dynamic> json) {
     final contact = json['referralContactDetails'] is Map
@@ -90,8 +106,34 @@ class OpCustomerBookingUi {
       isCustomer ? 'referredByCustomer' : 'referredByDoctor',
       fallback: _str(contact, 'name', fallback: _str(json, 'referredBy')),
     );
-    final referredPhone = _str(contact, 'phone');
-    final org = _str(contact, 'organization');
+    final referredPhone = _firstNonEmpty([
+      (contact, 'phone'),
+      (json, 'referralPhone'),
+      (json, 'referredPhone'),
+      (contact, isCustomer ? 'customerPhone' : 'doctorPhone'),
+    ]);
+    final org = _firstNonEmpty([
+      (contact, 'organization'),
+      (contact, 'customerOrganization'),
+      (contact, 'doctorOrganization'),
+      (contact, 'clinic'),
+      (contact, 'clinicName'),
+      (json, 'customerOrganization'),
+      (json, 'doctorOrganization'),
+      (json, 'doctorClinic'),
+      (json, 'clinicName'),
+      (json, 'organization'),
+    ]);
+    final address = _firstNonEmpty([
+      (contact, 'customerAddress'),
+      (contact, 'address'),
+      (contact, 'location'),
+      (contact, 'doctorAddress'),
+      (json, 'customerAddress'),
+      (json, 'doctorAddress'),
+      (json, 'location'),
+      (json, 'address'),
+    ]);
 
     final title = _str(json, 'patientTitle');
     final pName = _str(json, 'patientName', fallback: 'Unknown Patient');
@@ -105,19 +147,41 @@ class OpCustomerBookingUi {
     final gender = _str(json, 'patientGender', fallback: 'N/A');
     final ageLabel = age == null || '$age'.isEmpty ? 'N/A' : '$age yrs';
 
-    final payRaw = _str(json, 'paymentStatus', fallback: 'UNPAID').toUpperCase();
-    final paymentStatus = payRaw.contains('PARTIAL')
-        ? 'PARTIAL'
-        : (payRaw.contains('PAID') ? 'PAID' : 'UNPAID');
+    final payRaw =
+        _str(json, 'paymentStatus', fallback: 'PENDING').toUpperCase();
+    // Check UNPAID before PAID — "UNPAID".contains("PAID") is true.
+    final String paymentStatus;
+    if (payRaw.contains('PARTIAL')) {
+      paymentStatus = 'PARTIAL';
+    } else if (payRaw.contains('UNPAID') ||
+        payRaw.contains('PENDING') ||
+        payRaw == 'DUE' ||
+        payRaw.isEmpty) {
+      paymentStatus = 'PENDING';
+    } else if (payRaw.contains('PAID')) {
+      paymentStatus = 'PAID';
+    } else {
+      paymentStatus = 'PENDING';
+    }
 
     final payoutRaw = _str(
       json,
       isCustomer ? 'customerPaymentStatus' : 'doctorPaymentStatus',
       fallback: 'PENDING',
     ).toUpperCase();
-    final payoutStatus = payoutRaw.contains('PAID') && !payoutRaw.contains('PARTIAL')
-        ? 'PAID'
-        : (payoutRaw.contains('PARTIAL') ? 'PARTIAL' : 'PENDING');
+    final String payoutStatus;
+    if (payoutRaw.contains('PARTIAL')) {
+      payoutStatus = 'PARTIAL';
+    } else if (payoutRaw.contains('UNPAID') ||
+        payoutRaw.contains('PENDING') ||
+        payoutRaw == 'DUE' ||
+        payoutRaw.isEmpty) {
+      payoutStatus = 'PENDING';
+    } else if (payoutRaw.contains('PAID')) {
+      payoutStatus = 'PAID';
+    } else {
+      payoutStatus = 'PENDING';
+    }
     final alreadyPaidNum = _num(
       json[isCustomer
           ? 'customerReferralPaidAmount'
@@ -125,6 +189,43 @@ class OpCustomerBookingUi {
     );
     final payableNum = _num(json['partnerPayable']);
     final remaining = (payableNum - alreadyPaidNum).clamp(0, payableNum);
+
+    var finalPayableNum = _num(
+      json['finalPayable'] ??
+          json['finalPayableAmount'] ??
+          json['grandTotal'] ??
+          json['totalAmount'],
+    );
+    if (finalPayableNum <= 0) {
+      final rawItems = json['serviceItems'] ?? json['services'];
+      if (rawItems is List && rawItems.isNotEmpty) {
+        num itemsSum = 0;
+        for (final item in rawItems) {
+          if (item is Map) itemsSum += _num(item['price']);
+        }
+        finalPayableNum = itemsSum -
+            _num(json['commissionAmount']) -
+            _num(json['discount']);
+      }
+    }
+    final isFreeRevisit = json['isFreeRevisit'] == true;
+    final rawFreeRevisitTill = _str(json, 'freeRevisitTill');
+    final rawValidity = _str(json, 'validity');
+    final freeRevisitTill = rawFreeRevisitTill.isNotEmpty
+        ? _formatShortDate(rawFreeRevisitTill)
+        : (DateTime.tryParse(rawValidity) != null
+            ? _formatShortDate(rawValidity)
+            : '');
+    final isTotalPayableZero = payableNum <= 0;
+    final isFreeRevisitZero =
+        isFreeRevisit && isTotalPayableZero && finalPayableNum <= 0;
+    final isDiscountAdjusted = isTotalPayableZero &&
+        const [
+          'serviceCommissionAmount',
+          'pharmacyCommissionAmount',
+          'labCommissionAmount',
+          'feesCommissionAmount',
+        ].any((k) => _num(json[k]) > 0);
 
     final serviceAmt = _num(json['serviceAmount']);
     final pharmacyAmt = _num(json['pharmacyAmount'] ?? json['medicineTotal']);
@@ -147,34 +248,58 @@ class OpCustomerBookingUi {
         start,
     ].join(' ');
 
-    final created = _formatDateTime(
-      _str(json, 'createdAt', fallback: _str(json, 'bookedAt')),
+    final rawCreatedAt = _str(
+      json,
+      'createdAt',
+      fallback: _str(json, 'bookedAt'),
     );
+    final created = _formatDateTime(rawCreatedAt);
+    final createdParsed = DateTime.tryParse(rawCreatedAt);
+    final isWithin48Hours = createdParsed != null &&
+        DateTime.now()
+                .toUtc()
+                .difference(createdParsed.toUtc())
+                .inMilliseconds <
+            48 * 3600 * 1000;
+
+    final categories = [
+      (
+        label: 'Service',
+        amt: serviceAmt,
+        pay: servicePay,
+        pct: json['serviceCommissionPct'],
+        type: json['serviceCommissionType'],
+      ),
+      (
+        label: 'Pharmacy',
+        amt: pharmacyAmt,
+        pay: pharmacyPay,
+        pct: json['pharmacyCommissionPct'],
+        type: json['pharmacyCommissionType'],
+      ),
+      (
+        label: 'Lab',
+        amt: labAmt,
+        pay: labPay,
+        pct: json['labCommissionPct'],
+        type: json['labCommissionType'],
+      ),
+      (
+        label: 'Fees',
+        amt: feesAmt,
+        pay: feesPay,
+        pct: json['feesCommissionPct'],
+        type: json['feesCommissionType'],
+      ),
+    ];
 
     final breakdown = <String>[];
-    if (serviceAmt > 0 || servicePay > 0) {
-      breakdown.add(
-        'Service (${_pct(json['serviceCommissionPct'], json['serviceCommissionType'])}): '
-        '${_inr(serviceAmt)} -> ${_inr(servicePay)}',
-      );
-    }
-    if (pharmacyAmt > 0 || pharmacyPay > 0) {
-      breakdown.add(
-        'Pharmacy (${_pct(json['pharmacyCommissionPct'], json['pharmacyCommissionType'])}): '
-        '${_inr(pharmacyAmt)} -> ${_inr(pharmacyPay)}',
-      );
-    }
-    if (labAmt > 0 || labPay > 0) {
-      breakdown.add(
-        'Lab (${_pct(json['labCommissionPct'], json['labCommissionType'])}): '
-        '${_inr(labAmt)} -> ${_inr(labPay)}',
-      );
-    }
-    if (feesAmt > 0 || feesPay > 0) {
-      breakdown.add(
-        'Fees (${_pct(json['feesCommissionPct'], json['feesCommissionType'])}): '
-        '${_inr(feesAmt)} -> ${_inr(feesPay)}',
-      );
+    for (final cat in categories) {
+      if (cat.amt <= 0 && cat.pay <= 0) continue;
+      final rateText = _pct(cat.pct, cat.type);
+      final amountText = _inr(cat.amt);
+      final payableText = _inr(cat.pay);
+      breakdown.add('${cat.label} ($rateText): $amountText -> $payableText');
     }
 
     final id = _str(json, 'customPID', fallback: _str(json, '_id'));
@@ -193,13 +318,14 @@ class OpCustomerBookingUi {
       referredByName: referredName.isEmpty ? 'N/A' : referredName,
       referredByPhone: referredPhone.isEmpty ? 'N/A' : referredPhone,
       orgName: org,
+      address: address,
       patientName: patientName,
       patientAgeGender: '$ageLabel • $gender',
       patientPhone: _str(json, 'patientPhone'),
       doctorName: _str(json, 'doctorName', fallback: 'N/A'),
       slotTime: slotTime.isEmpty ? created : slotTime,
       bookingType: _str(json, 'bookingType', fallback: 'R-WALKIN').toUpperCase(),
-      totalAmount: _inr(_num(json['finalPayable'] ?? json['totalAmount'])),
+      totalAmount: _inr(finalPayableNum < 0 ? 0 : finalPayableNum),
       serviceAmount: serviceAmt > 0 ? _inr(serviceAmt) : '',
       pharmacyAmount: pharmacyAmt > 0 ? _inr(pharmacyAmt) : '',
       labAmount: labAmt > 0 ? _inr(labAmt) : '',
@@ -225,6 +351,12 @@ class OpCustomerBookingUi {
       avatarColor: _avatarColor(id),
       apiBookingId: apiId,
       paymentQrImage: qr,
+      isFreeRevisit: isFreeRevisit,
+      freeRevisitTill: freeRevisitTill,
+      isTotalPayableZero: isTotalPayableZero,
+      isFreeRevisitZero: isFreeRevisitZero,
+      isDiscountAdjusted: isDiscountAdjusted,
+      isWithin48Hours: isWithin48Hours,
       rawJson: json,
     );
   }
@@ -237,6 +369,7 @@ class OpCustomerBookingUi {
     String? referredByName,
     String? referredByPhone,
     String? orgName,
+    String? address,
     String? patientName,
     String? patientAgeGender,
     String? patientPhone,
@@ -264,6 +397,12 @@ class OpCustomerBookingUi {
     Color? avatarColor,
     String? apiBookingId,
     String? paymentQrImage,
+    bool? isFreeRevisit,
+    String? freeRevisitTill,
+    bool? isTotalPayableZero,
+    bool? isFreeRevisitZero,
+    bool? isDiscountAdjusted,
+    bool? isWithin48Hours,
     Map<String, dynamic>? rawJson,
   }) {
     return OpCustomerBookingUi(
@@ -274,6 +413,7 @@ class OpCustomerBookingUi {
       referredByName: referredByName ?? this.referredByName,
       referredByPhone: referredByPhone ?? this.referredByPhone,
       orgName: orgName ?? this.orgName,
+      address: address ?? this.address,
       patientName: patientName ?? this.patientName,
       patientAgeGender: patientAgeGender ?? this.patientAgeGender,
       patientPhone: patientPhone ?? this.patientPhone,
@@ -301,6 +441,12 @@ class OpCustomerBookingUi {
       avatarColor: avatarColor ?? this.avatarColor,
       apiBookingId: apiBookingId ?? this.apiBookingId,
       paymentQrImage: paymentQrImage ?? this.paymentQrImage,
+      isFreeRevisit: isFreeRevisit ?? this.isFreeRevisit,
+      freeRevisitTill: freeRevisitTill ?? this.freeRevisitTill,
+      isTotalPayableZero: isTotalPayableZero ?? this.isTotalPayableZero,
+      isFreeRevisitZero: isFreeRevisitZero ?? this.isFreeRevisitZero,
+      isDiscountAdjusted: isDiscountAdjusted ?? this.isDiscountAdjusted,
+      isWithin48Hours: isWithin48Hours ?? this.isWithin48Hours,
       rawJson: rawJson ?? this.rawJson,
     );
   }
@@ -723,6 +869,14 @@ class OpCustomerBookingData {
       remainingToPay: '₹0',
     ),
   ];
+}
+
+String _firstNonEmpty(List<(Map<String, dynamic>, String)> candidates) {
+  for (final (map, key) in candidates) {
+    final val = _str(map, key);
+    if (val.isNotEmpty) return val;
+  }
+  return '';
 }
 
 String _str(Map<String, dynamic> json, String key, {String fallback = ''}) {

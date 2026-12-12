@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/online_booking/presentation/models/op_online_booking_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 
@@ -297,17 +298,9 @@ class _OnlineBookingTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
       decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 10,
-            offset: Offset(0, 2),
-          ),
-        ],
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
@@ -318,9 +311,8 @@ class _OnlineBookingTopBar extends StatelessWidget {
               height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: OpColors.primaryTint,
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: SvgPicture.asset(
                 'assets/icons/top_bar/ic_top_menu.svg',
@@ -335,70 +327,31 @@ class _OnlineBookingTopBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Online Booking',
+                  'Online Bookings',
                   style: portalText(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
+                    color: Colors.white,
                     height: 1.15,
                   ),
                 ),
                 Text(
-                  'City Health Care Clinic',
+                  'Online appointment bookings',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
             ),
           ),
-          const _HeaderIconBox(icon: Icons.notifications_none_rounded, dot: true),
+          const TopNotificationButton(),
         ],
       ),
     );
   }
 }
-
-class _HeaderIconBox extends StatelessWidget {
-  const _HeaderIconBox({required this.icon, this.dot = false});
-  final IconData icon;
-  final bool dot;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Icon(icon, size: 17, color: const Color(0xFF64748B)),
-          ),
-          if (dot)
-            Positioned(
-              right: 7,
-              top: 7,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF43F5E),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 1.2),
-                ),
-              ),
-            ),
-        ],
-      );
-}
-
 
 class _OnlineBookingSearchFiltersBar extends StatelessWidget {
   const _OnlineBookingSearchFiltersBar({

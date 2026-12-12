@@ -13,4 +13,8 @@ class OpCashClosingEndpoints {
       'to': to,
     }).toString();
   }
+
+  static String saveBankCredit() {
+    return '$_base/appointment-slots/save-bank-credit';
+  }
 }

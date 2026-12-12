@@ -80,6 +80,7 @@ abstract final class AppRoutes {
   static const opServices = '/op/services';
   static const opRevenueAnalytics = '/op/revenue-analytics';
   static const opCashClosing = '/op/cash-closing';
+  static const opCashReconciliation = '/op/cash-reconciliation';
   static const opAccounts = '/op/accounts';
   static const opRetailPharmacy = '/op/retail-pharmacy';
   static const employeeList = '/admin/employee-list';
@@ -340,6 +341,12 @@ abstract final class AppRoutes {
       case opRetailPharmacy:
         return MaterialPageRoute<void>(
           builder: (_) => const OpManagementShell(initialTab: 9),
+          settings: settings,
+        );
+
+      case opCashReconciliation:
+        return MaterialPageRoute<void>(
+          builder: (_) => const OpManagementShell(initialTab: 10),
           settings: settings,
         );
 

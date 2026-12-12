@@ -181,6 +181,7 @@ class OpAuditTableRowUi {
     required this.bankStatus,
     // Employee Submitted By
     this.employeeSubmittedBy = '—',
+    this.reconciledBy = '—',
     this.isSummaryRow = false,
   });
 
@@ -236,6 +237,7 @@ class OpAuditTableRowUi {
   final String bankStatus;
 
   final String employeeSubmittedBy;
+  final String reconciledBy;
 
   final bool isSummaryRow;
 }

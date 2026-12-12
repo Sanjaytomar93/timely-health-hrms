@@ -34,8 +34,7 @@ class OpTopBar extends StatelessWidget {
     return Container(
       padding: EdgeInsets.fromLTRB(22, 2, 18, bottom == null ? 6 : 12),
       decoration: const BoxDecoration(
-        color: PortalColors.brand,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(18)),
+        color: Color(0xFF26204A),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

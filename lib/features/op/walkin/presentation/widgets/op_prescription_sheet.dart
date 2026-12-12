@@ -8,6 +8,7 @@ import 'package:timelay_health/features/camp/dashboard/presentation/utils/camp_p
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 import 'package:timelay_health/features/op/walkin/presentation/utils/op_prescription_pdf.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 const _rxTeal = Color(0xFF0F766E);
 
@@ -238,7 +239,7 @@ class _OpPrescriptionSheetState extends State<_OpPrescriptionSheet> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const OpDetailSheetShimmer();
     }
     if (_error != null) {
       return Center(

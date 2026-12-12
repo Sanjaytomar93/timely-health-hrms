@@ -7,7 +7,9 @@ import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/features/admin/leaves/data/datasources/admin_leave_remote_datasource.dart';
 import 'package:timelay_health/features/auth/data/auth_session.dart';
 import 'package:timelay_health/features/auth/data/auth_sign_out.dart';
+import 'package:timelay_health/features/auth/data/repositories_impl/auth_repository_impl.dart';
 import 'package:timelay_health/features/auth/domain/entities/employee.dart';
+import 'package:timelay_health/features/auth/domain/usecases/get_employee_usecase.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/screens/op_shell_navigator.dart';
 
@@ -74,6 +76,11 @@ const _opMenuCatalog = <_OpMenuItem>[
     title: 'Cash Closing',
     route: AppRoutes.opCashClosing,
   ),
+  _OpMenuItem(
+    permission: 'op_cash_reconciliation_view',
+    title: 'Cash Reconciliation',
+    route: AppRoutes.opCashReconciliation,
+  ),
 ];
 
 class HomeSideDrawer extends StatefulWidget {
@@ -87,12 +94,35 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
   final Set<String> _expanded = {};
   bool _initializedRoute = false;
   int _pendingLeaveCount = 0;
+  bool _refreshingPermissions = false;
+  bool _attendanceAutoExpanded = false;
+  bool _attendanceDismissed = false;
 
   @override
   void initState() {
     super.initState();
+    _refreshPermissions();
     if (AuthSession.currentEmployee?.isAdmin ?? false) {
       _loadPendingLeaveCount();
+    }
+  }
+
+  Future<void> _refreshPermissions() async {
+    if (_refreshingPermissions) return;
+    final id = AuthSession.currentEmployee?.employeeId.trim() ?? '';
+    if (id.isEmpty) return;
+    _refreshingPermissions = true;
+    try {
+      final employee = await GetEmployeeUseCase(AuthRepositoryImpl())(id);
+      await AuthSession.save(employee);
+      if (!mounted) return;
+      setState(() {});
+      if (employee.isAdmin) {
+        _loadPendingLeaveCount();
+      }
+    } catch (_) {
+    } finally {
+      _refreshingPermissions = false;
     }
   }
 
@@ -126,11 +156,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.workRoster ||
           (isHome && EmployeeHomeShell.tabIndex.value == 1)) {
         _expanded.add('attendance');
-      } else if (currentRoute == AppRoutes.employeeList) {
-        _expanded.add('employees');
-      } else if (currentRoute == AppRoutes.leaves ||
-          currentRoute == AppRoutes.leaveList) {
-        _expanded.add('requests');
+        _attendanceAutoExpanded = true;
       } else if (currentRoute == AppRoutes.adminShift ||
           currentRoute == AppRoutes.adminExpense ||
           currentRoute == AppRoutes.adminOtherExpense ||
@@ -148,6 +174,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.opServices ||
           currentRoute == AppRoutes.opRevenueAnalytics ||
           currentRoute == AppRoutes.opCashClosing ||
+          currentRoute == AppRoutes.opCashReconciliation ||
           currentRoute == AppRoutes.opAccounts ||
           currentRoute == AppRoutes.opRetailPharmacy ||
           OpShellNavigator.isActive) {
@@ -167,16 +194,24 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     setState(() {
       if (_expanded.contains(id)) {
         _expanded.remove(id);
+        if (id == 'attendance') {
+          _attendanceDismissed = true;
+          _attendanceAutoExpanded = false;
+        }
       } else {
         _expanded
-          ..remove('employees')
           ..remove('attendance')
-          ..remove('requests')
           ..remove('admin')
           ..remove('op')
           ..remove('event')
           ..remove('expense');
         _expanded.add(id);
+        if (id == 'attendance') {
+          _attendanceDismissed = false;
+          _attendanceAutoExpanded = false;
+        } else {
+          _attendanceAutoExpanded = false;
+        }
       }
     });
   }
@@ -193,6 +228,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     AppRoutes.opServices,
     AppRoutes.opRevenueAnalytics,
     AppRoutes.opCashClosing,
+    AppRoutes.opCashReconciliation,
     AppRoutes.opAccounts,
     AppRoutes.opRetailPharmacy,
   };
@@ -311,15 +347,16 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
   List<_OpMenuItem> _opItemsFor(Employee? employee, {required bool isAdmin}) {
     if (isAdmin) return _opMenuCatalog;
     if (employee == null) return const [];
-    return _opMenuCatalog
-        .where((item) =>
-            employee.hasPermission(item.permission) ||
-            ((item.route == AppRoutes.opCashClosing ||
-                    item.route == AppRoutes.opAccounts ||
-                    item.route == AppRoutes.opRetailPharmacy) &&
-                (employee.hasPermission('op_retail_pharmacy_view') ||
-                    employee.hasPermission('op_dashboard_view'))))
-        .toList();
+    return _opMenuCatalog.where((item) {
+      if (employee.hasPermission(item.permission)) return true;
+      if ((item.route == AppRoutes.opCashClosing ||
+              item.route == AppRoutes.opAccounts ||
+              item.route == AppRoutes.opRetailPharmacy) &&
+          employee.hasPermission('op_retail_pharmacy_view')) {
+        return true;
+      }
+      return false;
+    }).toList();
   }
 
   List<Widget> _opSection({
@@ -376,21 +413,14 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         isSelected: isHomeActive,
         onTap: () => _open(route: AppRoutes.adminDashboard),
       ),
-      _ExpandableMenuCard(
+      _MenuCard(
         title: 'Employees',
         subtitle: 'Team directory',
         icon: Icons.people_alt_outlined,
         iconBg: PortalColors.brandTint,
         iconColor: PortalColors.brand,
-        expanded: _expanded.contains('employees'),
-        onToggle: () => _toggle('employees'),
-        children: [
-          _SubTile(
-            title: 'Employee List',
-            isSelected: currentRoute == AppRoutes.employeeList,
-            onTap: () => _open(route: AppRoutes.employeeList),
-          ),
-        ],
+        isSelected: currentRoute == AppRoutes.employeeList,
+        onTap: () => _open(route: AppRoutes.employeeList),
       ),
       _ExpandableMenuCard(
         title: 'Attendance',
@@ -436,12 +466,14 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           ),
         ],
       ),
-      _ExpandableMenuCard(
+      _MenuCard(
         title: 'Requests',
         subtitle: 'Leave requests',
         icon: Icons.article_outlined,
         iconBg: const Color(0xFFFEF3C7),
         iconColor: const Color(0xFFD97706),
+        isSelected: currentRoute == AppRoutes.leaveList ||
+            currentRoute == AppRoutes.leaves,
         badge: _pendingLeaveCount > 0
             ? Container(
                 padding:
@@ -464,15 +496,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
                 ),
               )
             : null,
-        expanded: _expanded.contains('requests'),
-        onToggle: () => _toggle('requests'),
-        children: [
-          _SubTile(
-            title: 'Leave List',
-            isSelected: currentRoute == AppRoutes.leaveList,
-            onTap: () => _open(route: AppRoutes.leaveList),
-          ),
-        ],
+        onTap: () => _open(route: AppRoutes.leaveList),
       ),
       _ExpandableMenuCard(
         title: 'Admin',
@@ -760,10 +784,33 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
   }) {
     final need = currentRoute == AppRoutes.workRoster ||
         (isHomeActive && EmployeeHomeShell.tabIndex.value == 1);
-    if (!need || _expanded.contains('attendance')) return;
+
+    if (!need) {
+      _attendanceDismissed = false;
+      if (_attendanceAutoExpanded && _expanded.contains('attendance')) {
+        _attendanceAutoExpanded = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_expanded.contains('attendance')) return;
+          setState(() => _expanded.remove('attendance'));
+        });
+      } else {
+        _attendanceAutoExpanded = false;
+      }
+      return;
+    }
+
+    if (_attendanceDismissed || _expanded.contains('attendance')) return;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _expanded.contains('attendance')) return;
-      setState(() => _expanded.add('attendance'));
+      if (!mounted ||
+          _attendanceDismissed ||
+          _expanded.contains('attendance')) {
+        return;
+      }
+      setState(() {
+        _expanded.add('attendance');
+        _attendanceAutoExpanded = true;
+      });
     });
   }
 
@@ -1083,6 +1130,7 @@ class _MenuCard extends StatelessWidget {
     required this.iconColor,
     required this.onTap,
     this.isSelected = false,
+    this.badge,
   });
 
   final String title;
@@ -1092,6 +1140,7 @@ class _MenuCard extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
   final bool isSelected;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -1166,6 +1215,10 @@ class _MenuCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (badge != null) ...[
+                    badge!,
+                    const SizedBox(width: 6),
+                  ],
                   Icon(
                     isSelected
                         ? Icons.check_circle_rounded

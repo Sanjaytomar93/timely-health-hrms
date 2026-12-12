@@ -251,40 +251,56 @@ class _ChannelCard extends StatelessWidget {
 }
 
 class OpSummaryCard extends StatelessWidget {
-  const OpSummaryCard({super.key, required this.rows});
+  const OpSummaryCard({
+    super.key,
+    required this.customers,
+    required this.collected,
+    required this.totalDue,
+  });
 
-  final List<OpSummaryRowUi> rows;
-
-  IconData _icon(String label) {
-    final l = label.toLowerCase();
-    if (l.contains('patient')) return Icons.groups_rounded;
-    if (l.contains('collect')) return Icons.verified_rounded;
-    if (l.contains('due')) return Icons.error_outline_rounded;
-    if (l.contains('review')) return Icons.star_rounded;
-    return Icons.card_giftcard_rounded;
-  }
+  final String customers;
+  final String collected;
+  final String totalDue;
 
   @override
   Widget build(BuildContext context) {
+    final rows = [
+      (
+        label: 'Customers',
+        value: customers,
+        color: const Color(0xFF6366F1),
+      ),
+      (
+        label: 'Collected',
+        value: collected,
+        color: const Color(0xFF14B8A6),
+      ),
+      (
+        label: 'Total Due',
+        value: totalDue,
+        color: const Color(0xFFF43F5E),
+      ),
+    ];
+
     return Container(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.all(16),
-      decoration: _whiteCard(),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      decoration: _whiteCard(radius: 18),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 26,
-                height: 26,
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
-                  color: OpColors.primary.withValues(alpha: 0.1),
+                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(
-                  Icons.checklist_rounded,
-                  size: 14,
-                  color: OpColors.primary,
+                  Icons.trending_up_rounded,
+                  size: 15,
+                  color: Color(0xFF059669),
                 ),
               ),
               const SizedBox(width: 8),
@@ -292,65 +308,53 @@ class OpSummaryCard extends StatelessWidget {
                 'Summary',
                 style: portalText(
                   fontSize: 14,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: const Color(0xFF0F172A),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'Current filter overview',
-                style: portalText(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF94A3B8),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          for (final row in rows)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: row.color.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: row.color.withValues(alpha: 0.14)),
-              ),
+          const SizedBox(height: 10),
+          Container(height: 1, color: const Color(0xFFE8ECF3)),
+          const SizedBox(height: 2),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0)
+              const Divider(height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
                 children: [
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 4,
+                    height: 28,
                     decoration: BoxDecoration(
-                      color: row.color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(9),
+                      color: rows[i].color,
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                    child: Icon(_icon(row.label), size: 15, color: row.color),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      row.label.toUpperCase(),
+                      rows[i].label,
                       style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF334155),
-                        letterSpacing: 0.2,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF64748B),
                       ),
                     ),
                   ),
                   Text(
-                    row.value,
+                    rows[i].value,
                     style: portalText(
-                      fontSize: 14,
+                      fontSize: 16,
                       fontWeight: FontWeight.w900,
-                      color: row.color,
+                      color: const Color(0xFF0F172A),
                     ),
                   ),
                 ],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -876,225 +880,531 @@ class OpTrendWithFooterCard extends StatefulWidget {
   const OpTrendWithFooterCard({
     super.key,
     required this.trend,
-    required this.footer,
-    required this.fyLabel,
-    this.onFyTap,
+    this.fyLabel = '',
+    this.title = 'Revenue Trend',
+    this.subtitle = '',
+    this.showModeToggles = true,
+    this.showHeaderDivider = false,
+    this.showFyDropdown = false,
+    this.selectedTrendYear,
+    this.onTrendYearChanged,
+    this.footer = const [],
   });
 
   final List<OpMonthRevenueUi> trend;
-  final List<OpSummaryRowUi> footer;
   final String fyLabel;
-  final VoidCallback? onFyTap;
+  final String title;
+  final String subtitle;
+  final bool showModeToggles;
+  final bool showHeaderDivider;
+  final bool showFyDropdown;
+  final int? selectedTrendYear;
+  final ValueChanged<int>? onTrendYearChanged;
+  final List<OpSummaryRowUi> footer;
 
   @override
   State<OpTrendWithFooterCard> createState() => _OpTrendWithFooterCardState();
 }
 
 class _OpTrendWithFooterCardState extends State<OpTrendWithFooterCard> {
-  String _mode = 'Composed';
-
   static const clinic = Color(0xFF3B82F6);
   static const lab = Color(0xFF8B5CF6);
   static const pharmacy = Color(0xFF10B981);
-  static const _modes = ['Composed', 'Area', 'Bar', 'Line'];
+  static const _modes = ['Composed', 'Area', 'Line'];
+
+  String _mode = 'Composed';
+  int? _selectedIdx;
+  final GlobalKey _fyBtnKey = GlobalKey();
+
+  List<({int year, String label})> get _fyOptions {
+    final nowY = DateTime.now().year;
+    return [
+      for (var y = nowY - 2; y <= nowY + 1; y++)
+        (year: y, label: _fyLabel(y)),
+    ];
+  }
+
+  String _fyLabel(int trendYear) {
+    final start = trendYear - 1;
+    final endShort = (trendYear % 100).toString().padLeft(2, '0');
+    return 'FY $start-$endShort';
+  }
+
+  Future<void> _openFyMenu() async {
+    final selected = widget.selectedTrendYear ?? DateTime.now().year;
+    final box = _fyBtnKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !mounted) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final size = box.size;
+    final position = RelativeRect.fromRect(
+      Rect.fromLTWH(topLeft.dx, topLeft.dy + size.height + 4, size.width, 1),
+      Offset.zero & overlay.size,
+    );
+
+    final picked = await showMenu<int>(
+      context: context,
+      position: position,
+      color: const Color(0xFF6B7280),
+      elevation: 8,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      items: [
+        for (final o in _fyOptions)
+          PopupMenuItem<int>(
+            value: o.year,
+            height: 40,
+            padding: EdgeInsets.zero,
+            child: Container(
+              width: 150,
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: o.year == selected
+                    ? const Color(0xFF3B82F6)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    child: o.year == selected
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: Colors.white,
+                          )
+                        : null,
+                  ),
+                  Text(
+                    o.label,
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+
+    if (picked != null && picked != selected) {
+      widget.onTrendYearChanged?.call(picked);
+    }
+  }
+
+  String _money(double v) {
+    final n = v.round();
+    if (n == 0) return '₹0';
+    final s = n.abs().toString();
+    final len = s.length;
+    if (len <= 3) return '₹$s';
+    final last3 = s.substring(len - 3);
+    var rest = s.substring(0, len - 3);
+    final buf = StringBuffer();
+    while (rest.length > 2) {
+      buf.write(',${rest.substring(rest.length - 2)}');
+      rest = rest.substring(0, rest.length - 2);
+    }
+    return '₹$rest$buf,$last3';
+  }
+
+  void _onChartTap(Offset local, Size size) {
+    final items = widget.trend;
+    if (items.isEmpty) return;
+    const leftPad = 34.0;
+    final chartW = size.width - leftPad;
+    final groupW = chartW / items.length;
+    final x = local.dx - leftPad;
+    if (x < 0) {
+      setState(() => _selectedIdx = null);
+      return;
+    }
+    final idx = (x / groupW).floor().clamp(0, items.length - 1);
+    setState(() => _selectedIdx = _selectedIdx == idx ? null : idx);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final items = widget.trend;
+    final sel = _selectedIdx != null &&
+            _selectedIdx! >= 0 &&
+            _selectedIdx! < items.length
+        ? items[_selectedIdx!]
+        : null;
+
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: _whiteCard(),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      decoration: _whiteCard(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.show_chart_rounded,
+                  size: 15,
+                  color: Color(0xFF7C3AED),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: OpColors.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Icon(
-                            Icons.trending_up_rounded,
-                            size: 12,
-                            color: OpColors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Financial Year Trend (2026)',
-                          style: portalText(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
                     Text(
-                      'Month-by-month (Apr-Mar) breakdown of Clinic, Lab & Pharmacy Revenue',
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF94A3B8),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
                       ),
                     ),
+                    if (widget.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              GestureDetector(
-                onTap: widget.onFyTap,
-                child: Container(
+              if (widget.showFyDropdown) ...[
+                const SizedBox(width: 6),
+                GestureDetector(
+                  key: _fyBtnKey,
+                  onTap: _openFyMenu,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF2FF),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFC7D2FE)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _fyLabel(
+                            widget.selectedTrendYear ?? DateTime.now().year,
+                          ),
+                          style: portalText(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF3730A3),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.expand_more_rounded,
+                          size: 16,
+                          color: Color(0xFF3730A3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else if (widget.fyLabel.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: OpColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: OpColors.primary.withValues(alpha: 0.18),
-                    ),
+                    color: const Color(0xFFF3E8FF),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFE9D5FF)),
                   ),
                   child: Text(
                     widget.fyLabel,
                     style: portalText(
                       fontSize: 10,
                       fontWeight: FontWeight.w800,
-                      color: OpColors.primary,
+                      color: const Color(0xFF7C3AED),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
+          if (widget.showHeaderDivider) ...[
+            const SizedBox(height: 10),
+            Container(height: 1, color: const Color(0xFFE8ECF3)),
+          ],
           const SizedBox(height: 10),
-          Row(
-            children: [
-              const _Dot(color: clinic, label: 'Clinic'),
-              const SizedBox(width: 10),
-              const _Dot(color: lab, label: 'Lab'),
-              const SizedBox(width: 10),
-              const _Dot(color: pharmacy, label: 'Pharmacy'),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF3F4F6),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+          if (widget.showModeToggles)
+            Row(
+              children: [
+                const Expanded(
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    children: [
+                      _Dot(color: clinic, label: 'Clinic'),
+                      _Dot(color: lab, label: 'Lab'),
+                      _Dot(color: pharmacy, label: 'Pharmacy'),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final m in _modes)
+                        _ChartToggle(
+                          label: m,
+                          selected: _mode == m,
+                          onTap: () => setState(() => _mode = m),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else
+            const Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 14,
+                runSpacing: 4,
                 children: [
-                  for (final m in _modes)
-                    _ChartToggle(
-                      label: m,
-                      selected: _mode == m,
-                      onTap: () => setState(() => _mode = m),
-                    ),
+                  _Dot(color: clinic, label: 'Clinic'),
+                  _Dot(color: lab, label: 'Lab'),
+                  _Dot(color: pharmacy, label: 'Pharmacy'),
                 ],
               ),
             ),
-          ),
+          if (widget.showModeToggles) ...[
+            const SizedBox(height: 10),
+            Container(height: 1, color: const Color(0xFFE8ECF3)),
+          ],
           const SizedBox(height: 8),
           SizedBox(
-            height: 184,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _MiniTrendPainter(
-                      items: widget.trend,
-                      mode: _mode,
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: const Alignment(0.18, -0.92),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF26204A),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: const Color(0x66C084FC),
+            height: 190,
+            width: double.infinity,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final size = Size(constraints.maxWidth, constraints.maxHeight);
+                final chartMode =
+                    widget.showModeToggles ? _mode : 'Composed';
+                return GestureDetector(
+                  onTapDown: (d) => _onChartTap(d.localPosition, size),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _MiniTrendPainter(
+                            items: items,
+                            mode: chartMode,
+                            selectedIndex: _selectedIdx,
+                          ),
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      'Peak: ₹3.8L',
-                      style: portalText(
-                        fontSize: 8,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
+                      if (sel != null)
+                        Positioned(
+                          left: () {
+                            const leftPad = 34.0;
+                            final groupW =
+                                (size.width - leftPad) / items.length;
+                            final cx = leftPad +
+                                groupW * _selectedIdx! +
+                                groupW / 2;
+                            return (cx - 70).clamp(0.0, size.width - 140);
+                          }(),
+                          top: 8,
+                          child: _TrendTooltip(
+                            month: sel.label,
+                            clinic: _money(sel.opd),
+                            lab: _money(sel.lab),
+                            pharmacy: _money(sel.pharmacy),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                );
+              },
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              for (var i = 0; i < widget.footer.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: widget.footer[i].color.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: widget.footer[i].color.withValues(alpha: 0.14),
+          if (widget.footer.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (var row = 0; row < 2; row++) ...[
+              if (row > 0) const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var col = 0; col < 2; col++) ...[
+                    if (col > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: _TrendFooterTile(
+                        data: widget.footer.length > row * 2 + col
+                            ? widget.footer[row * 2 + col]
+                            : null,
                       ),
                     ),
-                    child: Column(
-                      children: [
-                        Text(
-                          widget.footer[i].label.toUpperCase(),
-                          textAlign: TextAlign.center,
-                          style: portalText(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF64748B),
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          widget.footer[i].value,
-                          textAlign: TextAlign.center,
-                          style: portalText(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            color: widget.footer[i].color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                  ],
+                ],
+              ),
             ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TrendFooterTile extends StatelessWidget {
+  const _TrendFooterTile({required this.data});
+
+  final OpSummaryRowUi? data;
+
+  @override
+  Widget build(BuildContext context) {
+    if (data == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: data!.color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: data!.color.withValues(alpha: 0.14)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            data!.label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: portalText(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF64748B),
+              letterSpacing: 0.25,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            data!.value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: portalText(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: data!.color,
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TrendTooltip extends StatelessWidget {
+  const _TrendTooltip({
+    required this.month,
+    required this.clinic,
+    required this.lab,
+    required this.pharmacy,
+  });
+
+  final String month;
+  final String clinic;
+  final String lab;
+  final String pharmacy;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(Color c, String label, String value) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                style: portalText(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ),
+            Text(
+              value,
+              style: portalText(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Material(
+      elevation: 6,
+      borderRadius: BorderRadius.circular(10),
+      color: Colors.white,
+      shadowColor: const Color(0x330F172A),
+      child: Container(
+        width: 140,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              month,
+              style: portalText(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+            row(const Color(0xFF3B82F6), 'Clinic', clinic),
+            row(const Color(0xFF8B5CF6), 'Lab', lab),
+            row(const Color(0xFF10B981), 'Pharmacy', pharmacy),
+          ],
+        ),
       ),
     );
   }
@@ -1116,17 +1426,17 @@ class _ChartToggle extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF2563EB) : Colors.transparent,
+          color: selected ? const Color(0xFF7C3AED) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
           label,
           style: portalText(
-            fontSize: 9,
+            fontSize: 10,
             fontWeight: FontWeight.w800,
-            color: selected ? Colors.white : const Color(0xFF334155),
+            color: selected ? Colors.white : const Color(0xFF64748B),
           ),
         ),
       ),
@@ -1221,22 +1531,59 @@ class _DonutPainter extends CustomPainter {
 }
 
 class _MiniTrendPainter extends CustomPainter {
-  const _MiniTrendPainter({required this.items, this.mode = 'Composed'});
+  const _MiniTrendPainter({
+    required this.items,
+    this.mode = 'Composed',
+    this.selectedIndex,
+  });
 
   final List<OpMonthRevenueUi> items;
   final String mode;
-  static const axisMax = 260000.0;
-  static const _yLabels = ['₹2.6L', '₹1.9L', '₹1.3L', '₹65k', '0'];
+  final int? selectedIndex;
   static const _colors = [Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFF10B981)];
+
+  double get _axisMax {
+    var max = 0.0;
+    for (final item in items) {
+      max = math.max(max, math.max(item.opd, math.max(item.lab, item.pharmacy)));
+    }
+    if (max <= 0) return 100;
+    final mag = math.pow(10, (math.log(max) / math.ln10).floor()).toDouble();
+    final norm = max / mag;
+    final nice = norm <= 1
+        ? 1.0
+        : norm <= 2
+            ? 2.0
+            : norm <= 5
+                ? 5.0
+                : 10.0;
+    return nice * mag;
+  }
+
+  String _fmtAxis(double v) {
+    if (v <= 0) return '0';
+    if (v >= 100000) {
+      final l = v / 100000;
+      final s = l == l.roundToDouble() ? '${l.toInt()}' : l.toStringAsFixed(1);
+      return '₹${s}L';
+    }
+    if (v >= 1000) {
+      final k = v / 1000;
+      final s = k == k.roundToDouble() ? '${k.toInt()}' : k.toStringAsFixed(1);
+      return '₹${s}k';
+    }
+    return '₹${v.round()}';
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (items.isEmpty) return;
     const labelH = 18.0;
-    const leftPad = 32.0;
+    const leftPad = 34.0;
     final chartH = size.height - labelH;
     final chartW = size.width - leftPad;
     final groupW = chartW / items.length;
+    final axisMax = _axisMax;
 
     for (var i = 0; i <= 4; i++) {
       final y = chartH * i / 4;
@@ -1252,17 +1599,18 @@ class _MiniTrendPainter extends CustomPainter {
         );
         x += 7;
       }
+      final value = axisMax * (4 - i) / 4;
       final tp = TextPainter(
         text: TextSpan(
-          text: _yLabels[i],
+          text: _fmtAxis(value),
           style: const TextStyle(
-            fontSize: 9,
-            color: Color(0xFF475569),
+            fontSize: 8,
+            color: Color(0xFF64748B),
             fontWeight: FontWeight.w700,
           ),
         ),
         textDirection: TextDirection.ltr,
-      )..layout();
+      )..layout(maxWidth: leftPad - 2);
       tp.paint(canvas, Offset(0, y - tp.height / 2));
     }
 
@@ -1331,16 +1679,41 @@ class _MiniTrendPainter extends CustomPainter {
       }
     }
 
+    var peakIdx = 0;
+    var peakTotal = -1.0;
+    for (var i = 0; i < items.length; i++) {
+      final t = items[i].opd + items[i].lab + items[i].pharmacy;
+      if (t > peakTotal) {
+        peakTotal = t;
+        peakIdx = i;
+      }
+    }
+
+    if (selectedIndex != null &&
+        selectedIndex! >= 0 &&
+        selectedIndex! < items.length) {
+      final cx = leftPad + groupW * selectedIndex! + groupW / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(cx - groupW / 2 + 1, 0, groupW - 2, chartH),
+          const Radius.circular(6),
+        ),
+        Paint()..color = const Color(0x1426204A),
+      );
+    }
+
     for (var i = 0; i < items.length; i++) {
       final cx = leftPad + groupW * i + groupW / 2;
+      final isPeak = i == peakIdx && peakTotal > 0;
+      final isSel = i == selectedIndex;
       final tp = TextPainter(
         text: TextSpan(
           text: items[i].label,
           style: TextStyle(
-            fontSize: 9,
+            fontSize: 8,
             fontWeight:
-                items[i].label == 'Oct' ? FontWeight.w800 : FontWeight.w500,
-            color: items[i].label == 'Oct'
+                isPeak || isSel ? FontWeight.w800 : FontWeight.w500,
+            color: isPeak || isSel
                 ? const Color(0xFF26204A)
                 : const Color(0xFF94A3B8),
           ),
@@ -1353,5 +1726,7 @@ class _MiniTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MiniTrendPainter oldDelegate) =>
-      oldDelegate.items != items || oldDelegate.mode != mode;
+      oldDelegate.items != items ||
+      oldDelegate.mode != mode ||
+      oldDelegate.selectedIndex != selectedIndex;
 }

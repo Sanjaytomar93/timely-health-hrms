@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/appointments/data/datasources/op_slots_remote_datasource.dart';
 import 'package:timelay_health/features/op/appointments/presentation/models/op_slots_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/doctors/data/datasources/op_doctors_remote_datasource.dart';
 import 'package:timelay_health/features/op/doctors/presentation/models/op_doctors_ui.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 /// Fully Redesigned Mobile Appointment Slots Screen
 /// Clean, modern light aesthetic with fluid calendar strip, slot cards, and instant filters.
@@ -45,7 +47,8 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
   DateTime _date = DateTime.now();
   String _query = '';
   bool _isByDate = true;
-  bool _isLoading = false;
+  String? _selectedWeekday; // null = All days (weekly template)
+  bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _isLoadingDoctors = false;
   int _requestId = 0;
@@ -111,26 +114,21 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
     if (!_scroll.hasClients || _isLoadingMore || _isLoading) return;
     final pos = _scroll.position;
     if (pos.maxScrollExtent <= 0) return;
-    if (pos.pixels < pos.maxScrollExtent - 240) return;
+    if (pos.pixels < pos.maxScrollExtent - 320) return;
     _loadMore();
   }
 
-  void _loadMore() {
+  Future<void> _loadMore() async {
     final total = _filtered.length;
-    if (_visibleCount >= total || _isLoadingMore) return;
+    if (_visibleCount >= total || _isLoadingMore || _isLoading) return;
+    _isLoadingMore = true;
+    if (mounted) setState(() {});
+    await Future<void>.delayed(const Duration(milliseconds: 280));
+    if (!mounted) return;
+    final nextTotal = _filtered.length;
     setState(() {
-      _visibleCount = (_visibleCount + _pageSize).clamp(0, total);
-    });
-    _maybeFillViewport();
-  }
-
-  void _maybeFillViewport() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients || _isLoadingMore) return;
-      if (_visibleCount >= _filtered.length) return;
-      if (_scroll.position.maxScrollExtent <= 40) {
-        _loadMore();
-      }
+      _visibleCount = (_visibleCount + _pageSize).clamp(0, nextTotal);
+      _isLoadingMore = false;
     });
   }
 
@@ -176,8 +174,16 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
     final requestId = ++_requestId;
     if (showLoading && mounted) setState(() => _isLoading = true);
     try {
-      final response =
-          await _remote.getAppointmentSlots(date: _formatDate(_date));
+      final dateStr = _formatDate(_date);
+      final isToday = dateStr == _formatDate(DateTime.now());
+      final response = _isByDate
+          ? await _remote.getAppointmentSlots(
+              date: isToday ? null : dateStr,
+              today: isToday,
+            )
+          : await _remote.getAppointmentSlots(
+              dayOfWeek: _selectedWeekday,
+            );
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _slots = response.slots;
@@ -189,7 +195,6 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
         _resetPagination();
         _isLoading = false;
       });
-      _maybeFillViewport();
     } catch (_) {
       if (!mounted || requestId != _requestId) return;
       setState(() => _isLoading = false);
@@ -197,8 +202,27 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
     }
   }
 
+  Map<String, int> get _weekdaySlotCounts {
+    final counts = <String, int>{for (final d in _daysFull) d: 0};
+    for (final s in _slots) {
+      final key = s.day.trim();
+      if (counts.containsKey(key)) counts[key] = counts[key]! + 1;
+    }
+    return counts;
+  }
+
   List<OpSlotUi> get _filtered {
+    final dateStr = _formatDate(_date);
     return _slots.where((s) {
+      if (_isByDate) {
+        final slotDate = s.date.trim();
+        if (slotDate.isNotEmpty && !slotDate.startsWith(dateStr)) {
+          return false;
+        }
+      } else if (_selectedWeekday != null &&
+          s.day.trim() != _selectedWeekday) {
+        return false;
+      }
       if (_doctorId != 'all' && s.doctorId != _doctorId) return false;
       if (_shift != null) {
         if (_shift == 'Break') return false;
@@ -412,7 +436,7 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
           Expanded(
             child: RefreshIndicator(
               color: const Color(0xFF241E47),
-              onRefresh: () => _loadSlots(showLoading: false),
+              onRefresh: () => _loadSlots(showLoading: true),
               child: CustomScrollView(
                 controller: _scroll,
                 physics: const BouncingScrollPhysics(
@@ -424,10 +448,30 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
                     child: _ModernCalendarHeader(
                       date: _date,
                       isByDate: _isByDate,
+                      selectedWeekday: _selectedWeekday,
+                      weekdaySlotCounts: _weekdaySlotCounts,
+                      totalSlots: totalSlotsCount,
                       onAddSlots: _addSlots,
                       onPickDate: _pickDate,
                       onDateSelected: _selectDate,
-                      onToggleByDate: (v) => setState(() => _isByDate = v),
+                      onToggleByDate: (v) {
+                        setState(() {
+                          _isByDate = v;
+                          if (!v) {
+                            _selectedWeekday =
+                                _daysFull[_date.weekday - 1];
+                          }
+                          _resetPagination();
+                        });
+                        _loadSlots();
+                      },
+                      onWeekdaySelected: (day) {
+                        setState(() {
+                          _selectedWeekday = day;
+                          _resetPagination();
+                        });
+                        if (!_isByDate) _loadSlots();
+                      },
                     ),
                   ),
 
@@ -491,15 +535,8 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
                   ),
 
                   // --- SLOTS LIST / GRID CONTENT ---
-                  if (_isLoading && _slots.isEmpty)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: Color(0xFF241E47),
-                        ),
-                      ),
-                    )
+                  if (_isLoading)
+                    const SliverToBoxAdapter(child: OpSlotsShimmer())
                   else if (filtered.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -618,19 +655,32 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
                     ],
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                         child: Center(
                           child: _isLoadingMore
-                              ? SizedBox(
-                                  width: 22,
-                                  height: 22,
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2.4,
-                                    color: const Color(0xFF241E47)
-                                        .withValues(alpha: 0.75),
+                                    color: Color(0xFF241E47),
                                   ),
                                 )
-                              : SizedBox(height: hasMore ? 8 : 0),
+                              : hasMore
+                                  ? Text(
+                                      'Scroll for more',
+                                      style: portalText(
+                                        fontSize: 12,
+                                        color: const Color(0xFF94A3B8),
+                                      ),
+                                    )
+                                  : Text(
+                                      'All slots loaded',
+                                      style: portalText(
+                                        fontSize: 12,
+                                        color: const Color(0xFF94A3B8),
+                                      ),
+                                    ),
                         ),
                       ),
                     ),
@@ -702,15 +752,7 @@ class _AppointmentSlotsTopBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
       decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 12,
-            offset: Offset(0, 2),
-          ),
-        ],
+        color: Color(0xFF26204A),
       ),
       child: Row(
         children: [
@@ -720,9 +762,8 @@ class _AppointmentSlotsTopBar extends StatelessWidget {
               width: 34,
               height: 34,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
+                color: OpColors.primaryTint,
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -742,53 +783,22 @@ class _AppointmentSlotsTopBar extends StatelessWidget {
                   style: portalText(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
+                    color: Colors.white,
                     height: 1.15,
                   ),
                 ),
                 Text(
-                  'OP Management Hospital Suite',
+                  'Manage doctor appointment slots',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: const Color(0xFF94A3B8),
+                    color: Colors.white.withValues(alpha: 0.75),
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const Icon(
-                  Icons.notifications_none_rounded,
-                  size: 17,
-                  color: Color(0xFF64748B),
-                ),
-                Positioned(
-                  top: 7,
-                  right: 8,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF43F5E),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const TopNotificationButton(),
         ],
       ),
     );
@@ -802,18 +812,26 @@ class _ModernCalendarHeader extends StatelessWidget {
   const _ModernCalendarHeader({
     required this.date,
     required this.isByDate,
+    required this.selectedWeekday,
+    required this.weekdaySlotCounts,
+    required this.totalSlots,
     required this.onAddSlots,
     required this.onPickDate,
     required this.onDateSelected,
     required this.onToggleByDate,
+    required this.onWeekdaySelected,
   });
 
   final DateTime date;
   final bool isByDate;
+  final String? selectedWeekday;
+  final Map<String, int> weekdaySlotCounts;
+  final int totalSlots;
   final VoidCallback onAddSlots;
   final VoidCallback onPickDate;
   final ValueChanged<DateTime> onDateSelected;
   final ValueChanged<bool> onToggleByDate;
+  final ValueChanged<String?> onWeekdaySelected;
 
   static const _daysShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _monthsShort = [
@@ -837,14 +855,7 @@ class _ModernCalendarHeader extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF26204A), // App brand color
-            Color(0xFF382F6D), // Brand gradient tone
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: const Color(0xFF26204A),
         borderRadius: BorderRadius.circular(20),
         boxShadow: const [
           BoxShadow(
@@ -1051,66 +1062,169 @@ class _ModernCalendarHeader extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // Horizontal 7-Day Ribbon
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: weekDays.map((d) {
-              final isSelected = d.year == date.year &&
-                  d.month == date.month &&
-                  d.day == date.day;
+          if (isByDate)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: weekDays.map((d) {
+                final isSelected = d.year == date.year &&
+                    d.month == date.month &&
+                    d.day == date.day;
 
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: GestureDetector(
-                    onTap: () => onDateSelected(d),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.09),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: GestureDetector(
+                      onTap: () => onDateSelected(d),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
                           color: isSelected
                               ? Colors.white
-                              : Colors.white.withValues(alpha: 0.1),
+                              : Colors.white.withValues(alpha: 0.09),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.1),
+                          ),
                         ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            _daysShort[d.weekday - 1],
-                            style: portalText(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: isSelected
-                                  ? const Color(0xFF64748B)
-                                  : const Color(0xFFB4B0D4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _daysShort[d.weekday - 1],
+                              style: portalText(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: isSelected
+                                    ? const Color(0xFF64748B)
+                                    : const Color(0xFFB4B0D4),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${d.day}',
-                            style: portalText(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: isSelected
-                                  ? const Color(0xFF26204A)
-                                  : Colors.white,
+                            const SizedBox(height: 4),
+                            Text(
+                              '${d.day}',
+                              style: portalText(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: isSelected
+                                    ? const Color(0xFF26204A)
+                                    : Colors.white,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
-          ),
+                );
+              }).toList(),
+            )
+          else
+            _WeeklyTemplateDayStrip(
+              selectedWeekday: selectedWeekday,
+              weekdaySlotCounts: weekdaySlotCounts,
+              totalSlots: totalSlots,
+              onWeekdaySelected: onWeekdaySelected,
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _WeeklyTemplateDayStrip extends StatelessWidget {
+  const _WeeklyTemplateDayStrip({
+    required this.selectedWeekday,
+    required this.weekdaySlotCounts,
+    required this.totalSlots,
+    required this.onWeekdaySelected,
+  });
+
+  final String? selectedWeekday;
+  final Map<String, int> weekdaySlotCounts;
+  final int totalSlots;
+  final ValueChanged<String?> onWeekdaySelected;
+
+  static const _days = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: [
+          _dayChip(
+            label: 'All days',
+            count: totalSlots,
+            isSelected: selectedWeekday == null,
+            onTap: () => onWeekdaySelected(null),
+          ),
+          for (final day in _days) ...[
+            const SizedBox(width: 4),
+            _dayChip(
+              label: day,
+              count: weekdaySlotCounts[day] ?? 0,
+              isSelected: selectedWeekday == day,
+              onTap: () => onWeekdaySelected(day),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _dayChip({
+    required String label,
+    required int count,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: portalText(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: isSelected
+                    ? const Color(0xFF26204A)
+                    : Colors.white,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              '$count slots',
+              style: portalText(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: isSelected
+                    ? const Color(0xFF64748B)
+                    : Colors.white.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1630,19 +1744,41 @@ class _ModernSlotGridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isBlocked = slot.status == OpSlotStatus.blocked;
+    final isBooked = slot.status == OpSlotStatus.booked;
     final doctorLabel = slot.doctorName.toUpperCase();
+
+    final (cardBg, borderColor, accent, feeBg) = switch (slot.status) {
+      OpSlotStatus.booked => (
+          const Color(0xFF26204A).withValues(alpha: 0.08),
+          const Color(0xFF26204A).withValues(alpha: 0.28),
+          const Color(0xFF26204A),
+          const Color(0xFF26204A).withValues(alpha: 0.10),
+        ),
+      OpSlotStatus.blocked => (
+          const Color(0xFFFFFBEB),
+          const Color(0xFFFCD34D),
+          const Color(0xFFD97706),
+          const Color(0xFFFEF3C7),
+        ),
+      OpSlotStatus.available => (
+          Colors.white,
+          const Color(0xFFA7F3D0),
+          const Color(0xFF059669),
+          const Color(0xFFECFDF5),
+        ),
+    };
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
+        border: Border.all(color: borderColor, width: isBooked ? 1.4 : 1),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 5,
-            offset: Offset(0, 1),
+            color: accent.withValues(alpha: isBooked ? 0.18 : 0.08),
+            blurRadius: isBooked ? 8 : 5,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -1652,20 +1788,33 @@ class _ModernSlotGridCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 5,
-                height: 5,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: slot.statusColor,
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                slot.statusLabel,
-                style: portalText(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: slot.statusColor,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      slot.statusLabel,
+                      style: portalText(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const Spacer(),
@@ -1673,7 +1822,7 @@ class _ModernSlotGridCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
+                  color: feeBg,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -1681,7 +1830,7 @@ class _ModernSlotGridCard extends StatelessWidget {
                   style: portalText(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
+                    color: accent,
                   ),
                 ),
               ),
@@ -1703,7 +1852,7 @@ class _ModernSlotGridCard extends StatelessWidget {
             style: portalText(
               fontSize: 9.5,
               fontWeight: FontWeight.w500,
-              color: const Color(0xFF94A3B8),
+              color: const Color(0xFF64748B),
               height: 1.2,
             ),
           ),
@@ -1715,12 +1864,16 @@ class _ModernSlotGridCard extends StatelessWidget {
             style: portalText(
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
-              color: const Color(0xFF64748B),
+              color: accent.withValues(alpha: 0.85),
               letterSpacing: 0.2,
             ),
           ),
           const SizedBox(height: 4),
-          const Divider(height: 1, thickness: 0.8, color: Color(0xFFF1F5F9)),
+          Divider(
+            height: 1,
+            thickness: 0.8,
+            color: borderColor.withValues(alpha: 0.55),
+          ),
           const SizedBox(height: 4),
 
           Row(
@@ -1732,9 +1885,9 @@ class _ModernSlotGridCard extends StatelessWidget {
                   child: Container(
                     height: 26,
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Colors.white.withValues(alpha: 0.85),
                       borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border.all(color: borderColor),
                     ),
                     alignment: Alignment.center,
                     child: Row(
@@ -1745,7 +1898,7 @@ class _ModernSlotGridCard extends StatelessWidget {
                               ? Icons.lock_open_rounded
                               : Icons.lock_outline_rounded,
                           size: 11,
-                          color: const Color(0xFF475569),
+                          color: accent,
                         ),
                         const SizedBox(width: 3),
                         Text(
@@ -1753,7 +1906,7 @@ class _ModernSlotGridCard extends StatelessWidget {
                           style: portalText(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFF334155),
+                            color: accent,
                           ),
                         ),
                       ],
