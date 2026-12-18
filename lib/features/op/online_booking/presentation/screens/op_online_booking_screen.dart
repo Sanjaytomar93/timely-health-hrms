@@ -2,9 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/features/admin/shared/widgets/portal_filter_pickers.dart';
+import 'package:timelay_health/features/auth/data/auth_session.dart';
 import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
-import 'package:timelay_health/features/op/online_booking/presentation/models/op_online_booking_ui.dart';
+import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
+import 'package:timelay_health/features/op/walkin/presentation/screens/op_register_screen.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
+import 'package:timelay_health/features/op/dashboard/presentation/models/op_dashboard_ui.dart';
+import 'package:timelay_health/features/op/online_booking/data/datasources/op_online_booking_remote_datasource.dart';
+import 'package:timelay_health/features/op/walkin/data/endpoints/op_walkin_endpoints.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_amount_items_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_booking_status_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_invoice_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_patient_actions_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_prescription_sheet.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_vitals_sheet.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
 
 class OpOnlineBookingScreen extends StatefulWidget {
   const OpOnlineBookingScreen({super.key, this.onMenuTap});
@@ -15,24 +29,162 @@ class OpOnlineBookingScreen extends StatefulWidget {
   State<OpOnlineBookingScreen> createState() => _OpOnlineBookingScreenState();
 }
 
+class _CategoryRevenueUi {
+  const _CategoryRevenueUi({
+    this.total = 0,
+    this.cash = 0,
+    this.online = 0,
+    this.discount = 0,
+    this.due = 0,
+    this.footFall = 0,
+  });
+
+  final int total;
+  final int cash;
+  final int online;
+  final int discount;
+  final int due;
+  final int footFall;
+
+  static _CategoryRevenueUi fromMap(dynamic raw) {
+    if (raw is! Map) return const _CategoryRevenueUi();
+    int n(dynamic v) {
+      if (v is num) return v.round();
+      return int.tryParse('$v') ?? double.tryParse('$v')?.round() ?? 0;
+    }
+
+    return _CategoryRevenueUi(
+      total: n(raw['total']),
+      cash: n(raw['cash']),
+      online: n(raw['online']),
+      discount: n(raw['discount'] ?? raw['disc'] ?? raw['totalDiscount']),
+      due: n(raw['due']),
+      footFall: n(raw['footFall'] ?? raw['footfall']),
+    );
+  }
+}
+
+class _CachedWalkinData {
+  const _CachedWalkinData({
+    required this.patients,
+    required this.metrics,
+    this.totalPatients,
+    this.totalCollected,
+    this.totalDiscount,
+    this.clinicRevenue,
+    this.labRevenue,
+    this.pharmacyRevenue,
+    this.clinicDetail,
+    this.labDetail,
+    this.pharmacyDetail,
+  });
+
+  final List<OpWalkinPatientUi> patients;
+  final List<OpMetricUi> metrics;
+  final int? totalPatients;
+  final int? totalCollected;
+  final int? totalDiscount;
+  final int? clinicRevenue;
+  final int? labRevenue;
+  final int? pharmacyRevenue;
+  final _CategoryRevenueUi? clinicDetail;
+  final _CategoryRevenueUi? labDetail;
+  final _CategoryRevenueUi? pharmacyDetail;
+}
+
 class _OpOnlineBookingScreenState extends State<OpOnlineBookingScreen> {
   final _search = TextEditingController();
-  late final OpOnlineBookingsUi _data;
-  late List<OpOnlineBookingUi> _bookings;
+  final OpOnlineBookingRemoteDataSource _dataSource =
+      OpOnlineBookingRemoteDataSource();
 
+  static const String _dateFilterKey = 'Date';
+  static const String _monthFilterKey = 'Month';
+  static const String _revenueFilterKey = 'Revenue';
+
+  static const List<String> _revenueLabels = [
+    'All Revenue Types',
+    'Clinic Only',
+    'Lab Only',
+    'Pharmacy Only',
+  ];
+
+  bool get _isAdmin => AuthSession.currentEmployee?.isAdmin ?? false;
+
+  bool get _isDoctorUser {
+    final e = AuthSession.currentEmployee;
+    if (e == null || e.isAdmin) return false;
+    return e.role.toLowerCase().contains('doctor');
+  }
+
+  List<String> get _periodOptions {
+    final all = OpWalkinUi.demo.periodFilters;
+    if (_isAdmin) return all;
+    return all
+        .where((e) => e != 'All' && e != 'Last Month' && e != 'This Year')
+        .toList();
+  }
+
+  List<String> get _extraFilterOptions {
+    final all = OpWalkinUi.demo.extraFilters;
+    if (_isAdmin) return all;
+    return all.where((e) => e != _revenueFilterKey).toList();
+  }
+
+  static String _normalizeDoctorName(String n) {
+    final cleaned = n
+        .toLowerCase()
+        .replaceAll(RegExp(r'\bdr\b\.?'), ' ')
+        .replaceAll(RegExp(r'[^a-z\s]'), ' ');
+    final words =
+        cleaned
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .map(
+              (w) => w
+                  .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m.group(1)!)
+                  .replaceAll('h', '')
+                  .replaceAll('y', 'i'),
+            )
+            .toList()
+          ..sort();
+    return words.join(' ');
+  }
+
+  bool _isOwnDoctorBooking(String doctorName) {
+    final emp = AuthSession.currentEmployee;
+    if (emp == null) return false;
+    final a = _normalizeDoctorName(doctorName);
+    final b = _normalizeDoctorName(emp.name);
+    return a.isNotEmpty && a == b;
+  }
+
+  String _period = OpWalkinUi.demo.selectedPeriod;
+  DateTime? _customFrom;
+  DateTime? _customTo;
+  String _revenueCategory = 'All';
   String _query = '';
-  String _doctor = 'All Doctors';
-  String _status = 'All Status';
-  String _payStatus = 'All Payment Status';
-  DateTime _date = DateTime.now();
-  bool _showInactive = false;
+  bool _isLoading = true;
+  int _requestId = 0;
+  final Map<String, _CachedWalkinData> _periodCache = {};
+
+  List<OpWalkinPatientUi> _allPatients = const [];
+  List<OpMetricUi> _metrics = const [];
+  int? _apiTotalPatients;
+  int? _apiTotalCollected;
+  int? _apiTotalDiscount;
+  int? _apiClinicRevenue;
+  int? _apiLabRevenue;
+  int? _apiPharmacyRevenue;
+  _CategoryRevenueUi _clinicDetail = const _CategoryRevenueUi();
+  _CategoryRevenueUi _labDetail = const _CategoryRevenueUi();
+  _CategoryRevenueUi _pharmacyDetail = const _CategoryRevenueUi();
 
   @override
   void initState() {
     super.initState();
-    _data = OpOnlineBookingsUi.demo;
-    _bookings = List.of(_data.bookings);
+    _period = OpWalkinUi.demo.selectedPeriod;
     _search.addListener(() => setState(() => _query = _search.text.trim()));
+    _loadBookings();
   }
 
   @override
@@ -41,135 +193,599 @@ class _OpOnlineBookingScreenState extends State<OpOnlineBookingScreen> {
     super.dispose();
   }
 
-  String _fmtDate(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-
-  List<OpOnlineBookingUi> get _filtered {
-    return _bookings.where((b) {
-      if (!_showInactive && !b.active) return false;
-      if (_showInactive && b.active) return false;
-      if (_doctor != 'All Doctors' && b.doctor != _doctor) return false;
-      if (_status != 'All Status' &&
-          b.status.toLowerCase() != _status.toLowerCase()) {
-        return false;
-      }
-      if (_payStatus != 'All Payment Status' &&
-          b.payStatus.toLowerCase() != _payStatus.toLowerCase()) {
-        return false;
-      }
-      if (_query.isNotEmpty) {
-        final q = _query.toLowerCase();
-        final hit = b.name.toLowerCase().contains(q) ||
-            b.pid.toLowerCase().contains(q) ||
-            b.phone.contains(q) ||
-            b.doctor.toLowerCase().contains(q) ||
-            b.txnId.toLowerCase().contains(q);
-        if (!hit) return false;
-      }
-      return true;
-    }).toList();
+  static int _categoryTotal(Map<String, dynamic>? source, String key) {
+    final node = source?[key];
+    if (node is Map && node['total'] is num) {
+      return (node['total'] as num).round();
+    }
+    if (node is num) return node.round();
+    return 0;
   }
 
-  List<OpOnlineBookingMetricUi> _metricsFor(List<OpOnlineBookingUi> bookings) {
-    final paid = bookings.where((b) => b.payStatus.toLowerCase() == 'paid').length;
-    final pending =
-        bookings.where((b) => b.payStatus.toLowerCase() == 'pending').length;
-    final revenue = bookings.fold<int>(0, (sum, b) => sum + b.total);
-    return [
-      OpOnlineBookingMetricUi(
-        title: 'Total Online',
-        value: '${bookings.length}',
-        subtitle: 'online appointments',
-        accent: OpColors.blue,
-        icon: Icons.groups_rounded,
-        tint: OpColors.blueTint,
-      ),
-      OpOnlineBookingMetricUi(
-        title: 'Paid',
-        value: '$paid',
-        subtitle: 'completed payments',
-        accent: OpColors.green,
-        icon: Icons.person_rounded,
-        tint: OpColors.greenTint,
-      ),
-      OpOnlineBookingMetricUi(
-        title: 'Pending',
-        value: '$pending',
-        subtitle: 'awaiting payment',
-        accent: OpColors.orange,
-        icon: Icons.schedule_rounded,
-        tint: OpColors.orangeTint,
-      ),
-      OpOnlineBookingMetricUi(
-        title: 'Total Revenue',
-        value: '₹$revenue',
-        subtitle: 'collected revenue',
-        accent: OpColors.green,
-        icon: Icons.currency_rupee_rounded,
-        tint: OpColors.greenTint,
-      ),
-      OpOnlineBookingMetricUi(
-        title: 'Filtered',
-        value: '${bookings.length}',
-        subtitle: 'matching filters',
-        accent: OpColors.blue,
-        icon: Icons.filter_alt_rounded,
-        tint: OpColors.blueTint,
-      ),
-    ];
+  void _applySummaryData(Map<String, dynamic> res) {
+    if (res['stats'] is! Map<String, dynamic>) return;
+    final s = res['stats'] as Map<String, dynamic>;
+    final totalPatients = s['totalPatients'] is num
+        ? (s['totalPatients'] as num).toInt()
+        : _allPatients.length;
+    final paid = s['paid'] is num ? (s['paid'] as num).toInt() : 0;
+    final partial = s['partial'] is num ? (s['partial'] as num).toInt() : 0;
+    final due = s['due'] is num ? (s['due'] as num).toInt() : 0;
+    final rev = s['revenueBreakdown'] is Map<String, dynamic>
+        ? s['revenueBreakdown'] as Map<String, dynamic>
+        : null;
+    final cat = res['categoryBreakdown'] is Map<String, dynamic>
+        ? res['categoryBreakdown'] as Map<String, dynamic>
+        : null;
+    // Same source React OP Management uses for revenue cards
+    final catRev = res['categoryRevenue'] is Map<String, dynamic>
+        ? res['categoryRevenue'] as Map<String, dynamic>
+        : null;
+
+    late final int clinicRevenue;
+    late final int labRevenue;
+    late final int pharmacyRevenue;
+    late final int revCollected;
+
+    if (catRev != null) {
+      clinicRevenue = _categoryTotal(catRev, 'clinic');
+      labRevenue = _categoryTotal(catRev, 'lab');
+      pharmacyRevenue = _categoryTotal(catRev, 'pharmacy');
+      final grand = catRev['grandTotal'];
+      revCollected = grand is num
+          ? grand.round()
+          : clinicRevenue + labRevenue + pharmacyRevenue;
+      _clinicDetail = _CategoryRevenueUi.fromMap(catRev['clinic']);
+      _labDetail = _CategoryRevenueUi.fromMap(catRev['lab']);
+      _pharmacyDetail = _CategoryRevenueUi.fromMap(catRev['pharmacy']);
+    } else {
+      // Fallback: use explicit category totals (never derive clinic as residual)
+      final clinicRaw = rev?['clinicRevenue'] ?? cat?['clinic']?['total'];
+      final labNum = rev?['labRevenue'] ?? cat?['lab']?['total'];
+      final pharmNum = rev?['pharmacyRevenue'] ?? cat?['pharmacy']?['total'];
+      clinicRevenue = clinicRaw is num ? clinicRaw.round() : 0;
+      labRevenue = labNum is num ? labNum.round() : 0;
+      pharmacyRevenue = pharmNum is num ? pharmNum.round() : 0;
+      final fromParts = clinicRevenue + labRevenue + pharmacyRevenue;
+      final fromStats = rev?['totalCollected'] is num
+          ? (rev!['totalCollected'] as num).round()
+          : (s['totalRevenue'] is num ? (s['totalRevenue'] as num).round() : 0);
+      // Prefer sum of categories so Clinic+Lab+Pharmacy always matches Total
+      revCollected = fromParts > 0 ? fromParts : fromStats;
+      _clinicDetail = _CategoryRevenueUi(
+        total: clinicRevenue,
+        footFall: totalPatients,
+      );
+      _labDetail = _CategoryRevenueUi(total: labRevenue);
+      _pharmacyDetail = _CategoryRevenueUi(total: pharmacyRevenue);
+    }
+
+    _apiTotalCollected = revCollected;
+    final statsDisc = s['totalDiscount'];
+    _apiTotalDiscount = statsDisc is num
+        ? statsDisc.round()
+        : int.tryParse('$statsDisc');
+    _apiClinicRevenue = clinicRevenue;
+    _apiLabRevenue = labRevenue;
+    _apiPharmacyRevenue = pharmacyRevenue;
+    _apiTotalPatients = totalPatients;
+
+    _metrics = _buildSummaryMetrics(
+      totalPatients: totalPatients,
+      paid: paid,
+      partial: partial,
+      due: due,
+    );
+
+    setState(() {});
   }
 
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+  List<OpMetricUi> _buildSummaryMetrics({
+    required int totalPatients,
+    required int paid,
+    required int partial,
+    required int due,
+  }) => [
+    OpMetricUi(
+      title: 'TOTAL CLINIC CUSTOMERS',
+      value: '$totalPatients',
+      accent: const Color(0xFF4F46E5),
+      icon: Icons.people_outline_rounded,
+      tint: const Color(0xFFEEF2FF),
+    ),
+    OpMetricUi(
+      title: 'PAID',
+      value: '$paid',
+      subtitle: 'completed payments',
+      accent: const Color(0xFF059669),
+      icon: Icons.person_outline_rounded,
+      tint: const Color(0xFFECFDF5),
+    ),
+    OpMetricUi(
+      title: 'PARTIAL',
+      value: '$partial',
+      subtitle: 'partially paid',
+      accent: const Color(0xFF2563EB),
+      icon: Icons.access_time_rounded,
+      tint: const Color(0xFFEFF6FF),
+    ),
+    OpMetricUi(
+      title: 'DUE',
+      value: '$due',
+      subtitle: 'overdue payments',
+      accent: const Color(0xFFEA580C),
+      icon: Icons.cancel_outlined,
+      tint: const Color(0xFFFFF7ED),
+    ),
+  ];
+
+  void _applyFallbackSummaryFromPatients(List<OpWalkinPatientUi> patients) {
+    var paidCount = 0;
+    var partialCount = 0;
+    var dueCount = 0;
+    var totalCollected = 0;
+    var clinicTotal = 0;
+    var labTotal = 0;
+    var pharmacyTotal = 0;
+
+    int parseMoney(String raw) =>
+        int.tryParse(raw.replaceAll(RegExp(r'[₹,\s]'), '')) ??
+        double.tryParse(raw.replaceAll(RegExp(r'[₹,\s]'), ''))?.round() ??
+        0;
+
+    for (final p in patients) {
+      final ps = p.payStatus.toUpperCase();
+      if (ps == 'PAID') {
+        paidCount++;
+      } else if (ps == 'PARTIAL') {
+        partialCount++;
+      } else {
+        dueCount++;
+      }
+      totalCollected += parseMoney(p.paid);
+      clinicTotal += parseMoney(p.clinic);
+      labTotal += parseMoney(p.lab);
+      pharmacyTotal += parseMoney(p.pharmacy);
+    }
+
+    _apiTotalPatients = patients.length;
+    _apiTotalCollected = totalCollected;
+    _apiTotalDiscount = 0;
+    _apiClinicRevenue = clinicTotal;
+    _apiLabRevenue = labTotal;
+    _apiPharmacyRevenue = pharmacyTotal;
+    _clinicDetail = _CategoryRevenueUi(
+      total: clinicTotal,
+      footFall: patients.length,
+    );
+    _labDetail = _CategoryRevenueUi(total: labTotal);
+    _pharmacyDetail = _CategoryRevenueUi(total: pharmacyTotal);
+    _metrics = _buildSummaryMetrics(
+      totalPatients: patients.length,
+      paid: paidCount,
+      partial: partialCount,
+      due: dueCount,
+    );
+  }
+
+  void _applyBookingsData(
+    Map<String, dynamic> bookingsResponse,
+    String cacheKey, {
+    bool hasSummary = true,
+  }) {
+    final List<OpWalkinPatientUi> parsedPatients = [];
+    final rawList =
+        bookingsResponse['bookings'] ??
+        bookingsResponse['onlineBookings'] ??
+        bookingsResponse['data'];
+    if (rawList is List) {
+      int idx = 1;
+      for (final item in rawList) {
+        if (item is Map) {
+          parsedPatients.add(
+            OpWalkinPatientUi.fromJson(
+              Map<String, dynamic>.from(item),
+              index: idx++,
+            ),
+          );
+        }
+      }
+    }
+
+    _allPatients = parsedPatients;
+    _isLoading = false;
+
+    if (!hasSummary) {
+      _applyFallbackSummaryFromPatients(parsedPatients);
+    }
+
+    // Fill per-category Disc from bookings when summary API has no category discount.
+    if (_clinicDetail.discount == 0 &&
+        _labDetail.discount == 0 &&
+        _pharmacyDetail.discount == 0) {
+      var cDisc = 0.0, lDisc = 0.0, pDisc = 0.0;
+      for (final p in parsedPatients) {
+        final d = OpWalkinPatientUi.categoryDiscountAmounts(p.bookingData);
+        cDisc += d.$1;
+        lDisc += d.$2;
+        pDisc += d.$3;
+      }
+      _clinicDetail = _CategoryRevenueUi(
+        total: _clinicDetail.total,
+        cash: _clinicDetail.cash,
+        online: _clinicDetail.online,
+        discount: cDisc.round(),
+        due: _clinicDetail.due,
+        footFall: _clinicDetail.footFall,
+      );
+      _labDetail = _CategoryRevenueUi(
+        total: _labDetail.total,
+        cash: _labDetail.cash,
+        online: _labDetail.online,
+        discount: lDisc.round(),
+        due: _labDetail.due,
+        footFall: _labDetail.footFall,
+      );
+      _pharmacyDetail = _CategoryRevenueUi(
+        total: _pharmacyDetail.total,
+        cash: _pharmacyDetail.cash,
+        online: _pharmacyDetail.online,
+        discount: pDisc.round(),
+        due: _pharmacyDetail.due,
+        footFall: _pharmacyDetail.footFall,
+      );
+      final sumDisc = (cDisc + lDisc + pDisc).round();
+      if ((_apiTotalDiscount ?? 0) <= 0 && sumDisc > 0) {
+        _apiTotalDiscount = sumDisc;
+      }
+    }
+
+    _periodCache[cacheKey] = _CachedWalkinData(
+      patients: _allPatients,
+      metrics: _metrics,
+      totalPatients: _apiTotalPatients,
+      totalCollected: _apiTotalCollected,
+      totalDiscount: _apiTotalDiscount,
+      clinicRevenue: _apiClinicRevenue,
+      labRevenue: _apiLabRevenue,
+      pharmacyRevenue: _apiPharmacyRevenue,
+      clinicDetail: _clinicDetail,
+      labDetail: _labDetail,
+      pharmacyDetail: _pharmacyDetail,
+    );
+
+    setState(() {});
+  }
+
+  bool get _hasCustomRange =>
+      (_period == _dateFilterKey || _period == _monthFilterKey) &&
+      _customFrom != null &&
+      _customTo != null;
+
+  (String?, String?) _resolveDateRange() {
+    if (_hasCustomRange) {
+      return (
+        PortalFilterPickers.ymd(_customFrom!),
+        PortalFilterPickers.ymd(_customTo!),
+      );
+    }
+    return OpWalkinDateRange.forPeriod(_period);
+  }
+
+  Future<void> _pickCustomDateRange() async {
+    final range = await PortalFilterPickers.showDateRange(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2024),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: Theme.of(context).colorScheme.copyWith(
-                primary: OpColors.primary,
-              ),
-        ),
-        child: child!,
-      ),
+      initialStart: _period == _dateFilterKey ? _customFrom : null,
+      initialEnd: _period == _dateFilterKey ? _customTo : null,
+      lockToCurrentMonth: true,
     );
-    if (picked == null) return;
-    setState(() => _date = picked);
-  }
-
-  void _toggleActive(OpOnlineBookingUi booking, bool value) {
+    if (!mounted || range == null) return;
     setState(() {
-      final i = _bookings.indexWhere((e) => e.id == booking.id);
-      if (i < 0) return;
-      _bookings[i] = _bookings[i].copyWith(active: value);
+      _period = _dateFilterKey;
+      _customFrom = range.start;
+      _customTo = range.end;
     });
+    await _loadBookings();
   }
 
-  void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
+  Future<void> _pickMonthFilter() async {
+    final now = DateTime.now();
+    final selectedName = _period == _monthFilterKey && _customFrom != null
+        ? PortalFilterPickers.monthNames[_customFrom!.month - 1]
+        : PortalFilterPickers.monthNames[now.month - 1];
+
+    final picked = await PortalFilterPickers.showGrid(
+      context: context,
+      title: 'Select Month',
+      subtitle: 'Pick a month to filter online bookings',
+      icon: Icons.calendar_month_rounded,
+      allLabel: 'All Months',
+      items: PortalFilterPickers.monthNames,
+      selected: selectedName,
+      highlightItem: PortalFilterPickers.monthNames[now.month - 1],
+    );
+    if (!mounted || picked == null) return;
+
+    if (picked == 'All Months') {
+      setState(() {
+        _period = 'All';
+        _customFrom = null;
+        _customTo = null;
+      });
+      await _loadBookings();
+      return;
+    }
+
+    final monthIndex = PortalFilterPickers.monthNames.indexOf(picked);
+    if (monthIndex < 0) return;
+    final month = monthIndex + 1;
+    final year = now.year;
+    setState(() {
+      _period = _monthFilterKey;
+      _customFrom = DateTime(year, month, 1);
+      _customTo = DateTime(year, month + 1, 0);
+    });
+    await _loadBookings();
+  }
+
+  void _clearCustomFilter() {
+    setState(() {
+      _period = 'Today';
+      _customFrom = null;
+      _customTo = null;
+    });
+    _loadBookings();
+  }
+
+  String _dateChipLabel() {
+    if (_period != _dateFilterKey || _customFrom == null || _customTo == null) {
+      return _dateFilterKey;
+    }
+    return '${PortalFilterPickers.chipDate(_customFrom!)}-${PortalFilterPickers.chipDate(_customTo!)}';
+  }
+
+  String _monthChipLabel() {
+    if (_period != _monthFilterKey || _customFrom == null) {
+      return _monthFilterKey;
+    }
+    return PortalFilterPickers.monthAbbr(_customFrom!.month);
+  }
+
+  String get _revenueApiValue {
+    switch (_revenueCategory) {
+      case 'Clinic Only':
+        return 'clinic';
+      case 'Lab Only':
+        return 'lab';
+      case 'Pharmacy Only':
+        return 'pharmacy';
+      default:
+        return 'All';
+    }
+  }
+
+  String _revenueChipLabel() {
+    if (_revenueCategory == 'All' || _revenueCategory == 'All Revenue Types') {
+      return _revenueFilterKey;
+    }
+    return _revenueCategory;
+  }
+
+  bool get _hasRevenueFilter {
+    final v = _revenueApiValue;
+    return v != 'All';
+  }
+
+  Future<void> _pickPeriodFilter() async {
+    final options = _periodOptions;
+    final current = options.contains(_period) ? _period : 'Today';
+    final picked = await PortalFilterPickers.showOptions(
+      context: context,
+      title: 'Time Period',
+      subtitle: 'Filter online bookings by period',
+      icon: Icons.schedule_rounded,
+      items: options,
+      selected: current,
+    );
+    if (!mounted || picked == null) return;
+    if (_period == picked && !_isLoading) return;
+    setState(() {
+      _period = picked;
+      _customFrom = null;
+      _customTo = null;
+    });
+    await _loadBookings();
+  }
+
+  Future<void> _pickRevenueFilter() async {
+    final selectedLabel = _revenueCategory == 'All'
+        ? 'All Revenue Types'
+        : _revenueCategory;
+    final picked = await PortalFilterPickers.showOptions(
+      context: context,
+      title: 'Revenue Type',
+      subtitle: 'Filter bookings by revenue category',
+      icon: Icons.account_balance_wallet_rounded,
+      items: _revenueLabels,
+      selected: selectedLabel,
+      dotColorBuilder: (item) {
+        switch (item) {
+          case 'Clinic Only':
+            return const Color(0xFF2563EB);
+          case 'Lab Only':
+            return const Color(0xFF7C3AED);
+          case 'Pharmacy Only':
+            return const Color(0xFF059669);
+          default:
+            return const Color(0xFF64748B);
+        }
+      },
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _revenueCategory = picked == 'All Revenue Types' ? 'All' : picked;
+    });
+    await _loadBookings();
+  }
+
+  void _clearRevenueFilter() {
+    if (!_hasRevenueFilter) return;
+    setState(() => _revenueCategory = 'All');
+    _loadBookings();
+  }
+
+  Future<void> _loadBookings({bool isRefresh = false}) async {
+    final currentPeriod = _period;
+    final currentReqId = ++_requestId;
+    final (from, to) = _resolveDateRange();
+    final revenue = _revenueApiValue;
+    final cacheKey = '$currentPeriod|${from ?? 'all'}|${to ?? 'all'}|$revenue';
+
+    if (isRefresh) {
+      _periodCache.clear();
+      OpOnlineBookingRemoteDataSource.clearCache();
+    } else if (_periodCache.containsKey(cacheKey)) {
+      final cached = _periodCache[cacheKey]!;
+      setState(() {
+        _allPatients = cached.patients;
+        _metrics = cached.metrics;
+        _apiTotalPatients = cached.totalPatients;
+        _apiTotalCollected = cached.totalCollected;
+        _apiTotalDiscount = cached.totalDiscount;
+        _apiClinicRevenue = cached.clinicRevenue;
+        _apiLabRevenue = cached.labRevenue;
+        _apiPharmacyRevenue = cached.pharmacyRevenue;
+        _clinicDetail = cached.clinicDetail ?? const _CategoryRevenueUi();
+        _labDetail = cached.labDetail ?? const _CategoryRevenueUi();
+        _pharmacyDetail = cached.pharmacyDetail ?? const _CategoryRevenueUi();
+        _isLoading = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      if (!isRefresh) {
+        _allPatients = const [];
+        _metrics = const [];
+        _apiTotalPatients = null;
+        _apiTotalCollected = null;
+        _apiTotalDiscount = null;
+        _apiClinicRevenue = null;
+        _apiLabRevenue = null;
+        _apiPharmacyRevenue = null;
+        _clinicDetail = const _CategoryRevenueUi();
+        _labDetail = const _CategoryRevenueUi();
+        _pharmacyDetail = const _CategoryRevenueUi();
+      }
+    });
+
+    var appliedSummary = false;
+
+    try {
+      final summaryRes = await _dataSource.getOnlineBookings(
+        apptFrom: from,
+        apptTo: to,
+        revenueCategory: revenue,
+        summary: true,
+      );
+      if (!mounted || currentReqId != _requestId) return;
+      if (summaryRes['stats'] is Map<String, dynamic>) {
+        _applySummaryData(summaryRes);
+        appliedSummary = true;
+      }
+    } catch (_) {}
+
+    try {
+      final bookingsRes = await _dataSource.getOnlineBookings(
+        apptFrom: from,
+        apptTo: to,
+        revenueCategory: revenue,
+        summary: false,
+      );
+      if (!mounted || currentReqId != _requestId) return;
+      if (!appliedSummary && bookingsRes['stats'] is Map<String, dynamic>) {
+        _applySummaryData(bookingsRes);
+        appliedSummary = true;
+      }
+      _applyBookingsData(bookingsRes, cacheKey, hasSummary: appliedSummary);
+    } catch (_) {
+      if (mounted && currentReqId == _requestId) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  static String _formatCurrency(int val) {
+    if (val == 0) return '0';
+    final s = val.toString();
+    final len = s.length;
+    if (len <= 3) return s;
+    final last3 = s.substring(len - 3);
+    var rest = s.substring(0, len - 3);
+    final buffer = StringBuffer();
+    while (rest.length > 2) {
+      buffer.write(',${rest.substring(rest.length - 2)}');
+      rest = rest.substring(0, rest.length - 2);
+    }
+    return '$rest$buffer,$last3';
+  }
+
+  Future<void> _openRegister() async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (ctx) => Scaffold(
+          backgroundColor: const Color(0xFFF6F8FC),
+          body: PortalSafeArea(
+            bottom: false,
+            statusBarColor: Colors.white,
+            child: OpRegisterScreen(
+              onMenuTap: () => Navigator.of(ctx).pop(false),
+            ),
+          ),
+        ),
       ),
     );
+    if (result == true && mounted) {
+      _periodCache.clear();
+      OpOnlineBookingRemoteDataSource.clearCache();
+      await _loadBookings(isRefresh: true);
+    }
+  }
+
+  List<OpWalkinPatientUi> _filtered() {
+    var list = _allPatients;
+    if (_isDoctorUser) {
+      list = list.where((p) => _isOwnDoctorBooking(p.doctor)).toList();
+    }
+    if (_query.isEmpty) return list;
+    final q = _query.toLowerCase();
+    return list
+        .where(
+          (p) =>
+              p.name.toLowerCase().contains(q) ||
+              p.pid.toLowerCase().contains(q) ||
+              p.phone.contains(q) ||
+              p.doctor.toLowerCase().contains(q),
+        )
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final bookings = _filtered;
-    final metrics = _metricsFor(bookings);
+    final patients = _filtered();
+    final isDoctor = _isDoctorUser;
 
     return ColoredBox(
       color: const Color(0xFFF6F8FC),
       child: Column(
         children: [
-          _OnlineBookingTopBar(onMenuTap: widget.onMenuTap),
+          _WalkinTopBar(onMenuTap: widget.onMenuTap),
           Expanded(
             child: RefreshIndicator(
               color: OpColors.primary,
-              onRefresh: () async => _snack('Refreshed bookings'),
+              onRefresh: () => _loadBookings(isRefresh: true),
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
@@ -178,108 +794,162 @@ class _OpOnlineBookingScreenState extends State<OpOnlineBookingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const SizedBox(height: 14),
-                        _OnlineBookingSearchFiltersBar(
+                        _WalkinSearchFiltersBar(
                           controller: _search,
-                          doctors: _data.doctors,
-                          selectedDoctor: _doctor,
-                          onDoctor: (v) => setState(() => _doctor = v),
-                          statuses: _data.statuses,
-                          selectedStatus: _status,
-                          onStatus: (v) => setState(() => _status = v),
-                          paymentStatuses: _data.paymentStatuses,
-                          selectedPayStatus: _payStatus,
-                          onPayStatus: (v) => setState(() => _payStatus = v),
-                          dateLabel: _fmtDate(_date),
-                          onPickDate: _pickDate,
+                          periodOptions: _periodOptions,
+                          extraFilters: _extraFilterOptions,
+                          selected: _period,
+                          dateLabel: _dateChipLabel(),
+                          monthLabel: _monthChipLabel(),
+                          revenueLabel: _revenueChipLabel(),
+                          hasCustomRange: _hasCustomRange,
+                          hasRevenueFilter: _hasRevenueFilter,
+                          onClearCustom: _clearCustomFilter,
+                          onClearRevenue: _clearRevenueFilter,
+                          // onInactiveTap: _openInactivePatients,
+                          onAddPatientTap: _openRegister,
+                          onPickPeriod: _pickPeriodFilter,
+                          onSelected: (value) async {
+                            if (value == _revenueFilterKey) {
+                              if (!_isAdmin) return;
+                              await _pickRevenueFilter();
+                              return;
+                            }
+                            if (value == _dateFilterKey) {
+                              await _pickCustomDateRange();
+                              return;
+                            }
+                            if (value == _monthFilterKey) {
+                              await _pickMonthFilter();
+                              return;
+                            }
+                          },
                         ),
-                        const SizedBox(height: 12),
-                        _ActionButtonsRow(
-                          showInactive: _showInactive,
-                          onRefresh: () => _snack('Refreshed bookings'),
-                          onExport: () => _snack('Export CSV started'),
-                          onInactive: () =>
-                              setState(() => _showInactive = !_showInactive),
-                        ),
-                        const SizedBox(height: 14),
-                        _OnlineBookingStatsGrid(metrics: metrics),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 18, 14, 8),
-                          child: Row(
-                            children: [
-                              Text(
-                                'Online Bookings',
-                                style: portalText(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: OpColors.heading,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: OpColors.primaryTint,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.calendar_month_rounded,
-                                      size: 12,
-                                      color: OpColors.primary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${bookings.length} Online',
-                                      style: portalText(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: OpColors.primary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                        if (_isLoading) ...[
+                          const SizedBox(height: 14),
+                          const OpWalkinShimmer(),
+                        ] else ...[
+                          const SizedBox(height: 14),
+                          _RevenueSummary(
+                            totalPatientsOverride: _apiTotalPatients,
+                            totalOverride: isDoctor
+                                ? _clinicDetail.total
+                                : _apiTotalCollected,
+                            totalDiscountOverride: isDoctor
+                                ? null
+                                : _apiTotalDiscount,
+                            clinic: _clinicDetail,
+                            lab: _labDetail,
+                            pharmacy: _pharmacyDetail,
+                            clinicOnly: isDoctor,
                           ),
-                        ),
+                          const SizedBox(height: 16),
+                          _WalkinStatsGrid(metrics: _metrics),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.list_alt_rounded,
+                                  size: 18,
+                                  color: OpColors.primary,
+                                ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  'Customer Queue',
+                                  style: portalText(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: OpColors.heading,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerRight,
+                                          child: Text(
+                                            '${patients.length}',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: portalText(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                              color: const Color(0xFF64748B),
+                                              height: 1.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        ' patients',
+                                        style: portalText(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF64748B),
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  if (bookings.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: Text(
-                          _showInactive
-                              ? 'No inactive bookings'
-                              : 'No online bookings found',
-                          style: portalText(
-                            fontSize: 14,
-                            color: OpColors.muted,
-                            fontWeight: FontWeight.w600,
+                  if (!_isLoading)
+                    if (patients.isEmpty)
+                      SliverToBoxAdapter(
+                        child: _EmptyWalkinState(
+                          hasSearch: _query.isNotEmpty,
+                          onClearSearch: () => _search.clear(),
+                          onAddPatient: _openRegister,
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
+                        sliver: SliverList.separated(
+                          itemCount: patients.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, i) => _WalkinPatientCard(
+                            patient: patients[i],
+                            clinicOnly: isDoctor,
+                            statusUpdater: _dataSource.updateBookingStatus,
+                            onPatientUpdated: (updated) {
+                              final idx = _allPatients.indexWhere(
+                                (x) =>
+                                    (updated.bookingId.isNotEmpty &&
+                                        x.bookingId == updated.bookingId) ||
+                                    (updated.bookingId.isEmpty &&
+                                        x.index == updated.index),
+                              );
+                              if (idx < 0) return;
+                              _periodCache.clear();
+                              OpOnlineBookingRemoteDataSource.clearCache();
+                              setState(() {
+                                if (!updated.isActive) {
+                                  _allPatients = List.of(_allPatients)
+                                    ..removeAt(idx);
+                                } else {
+                                  _allPatients = List.of(_allPatients)
+                                    ..[idx] = updated;
+                                }
+                              });
+                            },
                           ),
                         ),
                       ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
-                      sliver: SliverList.separated(
-                        itemCount: bookings.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) => _BookingCard(
-                          booking: bookings[i],
-                          onActiveChanged: (v) =>
-                              _toggleActive(bookings[i], v),
-                          onSnack: _snack,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -290,18 +960,15 @@ class _OpOnlineBookingScreenState extends State<OpOnlineBookingScreen> {
   }
 }
 
-
-class _OnlineBookingTopBar extends StatelessWidget {
-  const _OnlineBookingTopBar({this.onMenuTap});
+class _WalkinTopBar extends StatelessWidget {
+  const _WalkinTopBar({this.onMenuTap});
   final VoidCallback? onMenuTap;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
+      decoration: const BoxDecoration(color: Color(0xFF26204A)),
       child: Row(
         children: [
           GestureDetector(
@@ -336,7 +1003,7 @@ class _OnlineBookingTopBar extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Online appointment bookings',
+                  'Online patient bookings',
                   style: portalText(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -353,34 +1020,40 @@ class _OnlineBookingTopBar extends StatelessWidget {
   }
 }
 
-class _OnlineBookingSearchFiltersBar extends StatelessWidget {
-  const _OnlineBookingSearchFiltersBar({
+class _WalkinSearchFiltersBar extends StatelessWidget {
+  const _WalkinSearchFiltersBar({
     required this.controller,
-    required this.doctors,
-    required this.selectedDoctor,
-    required this.onDoctor,
-    required this.statuses,
-    required this.selectedStatus,
-    required this.onStatus,
-    required this.paymentStatuses,
-    required this.selectedPayStatus,
-    required this.onPayStatus,
+    required this.periodOptions,
+    required this.extraFilters,
+    required this.selected,
     required this.dateLabel,
-    required this.onPickDate,
+    required this.monthLabel,
+    required this.revenueLabel,
+    required this.hasCustomRange,
+    required this.hasRevenueFilter,
+    required this.onClearCustom,
+    required this.onClearRevenue,
+    required this.onPickPeriod,
+    required this.onSelected,
+    // this.onInactiveTap,
+    this.onAddPatientTap,
   });
 
   final TextEditingController controller;
-  final List<String> doctors;
-  final String selectedDoctor;
-  final ValueChanged<String> onDoctor;
-  final List<String> statuses;
-  final String selectedStatus;
-  final ValueChanged<String> onStatus;
-  final List<String> paymentStatuses;
-  final String selectedPayStatus;
-  final ValueChanged<String> onPayStatus;
+  final List<String> periodOptions;
+  final List<String> extraFilters;
+  final String selected;
   final String dateLabel;
-  final VoidCallback onPickDate;
+  final String monthLabel;
+  final String revenueLabel;
+  final bool hasCustomRange;
+  final bool hasRevenueFilter;
+  final VoidCallback onClearCustom;
+  final VoidCallback onClearRevenue;
+  final VoidCallback onPickPeriod;
+  final ValueChanged<String> onSelected;
+  // final VoidCallback? onInactiveTap;
+  final VoidCallback? onAddPatientTap;
 
   @override
   Widget build(BuildContext context) {
@@ -389,117 +1062,259 @@ class _OnlineBookingSearchFiltersBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.search_rounded,
-                  size: 16,
-                  color: Color(0xFF94A3B8),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    style: portalText(fontSize: 12, color: OpColors.heading),
-                    textAlignVertical: TextAlignVertical.center,
-                    decoration: InputDecoration(
-                      hintText: 'Search patient, Txn ID, doctor...',
-                      hintStyle: portalText(
-                        fontSize: 12,
-                        color: const Color(0xFF94A3B8),
+          // Inactive Customers (commented)
+          // Row(
+          //   children: [
+          //     Expanded(
+          //       child: _WalkinHeaderAction(
+          //         onTap: onInactiveTap,
+          //         label: 'Inactive Customers',
+          //         icon: Icons.person_off_rounded,
+          //         filled: false,
+          //       ),
+          //     ),
+          //     const SizedBox(width: 10),
+          //     Expanded(
+          //       child: _WalkinHeaderAction(
+          //         onTap: onAddPatientTap,
+          //         label: 'Add Customer',
+          //         icon: Icons.person_add_alt_1_rounded,
+          //         filled: true,
+          //       ),
+          //     ),
+          //   ],
+          // ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final hasQuery = value.text.trim().isNotEmpty;
+              return Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: hasQuery
+                        ? OpColors.primary.withValues(alpha: 0.35)
+                        : const Color(0xFFE8E5F5),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: OpColors.primary.withValues(
+                        alpha: hasQuery ? 0.12 : 0.06,
                       ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
+                      blurRadius: hasQuery ? 16 : 12,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                const Icon(
-                  Icons.tune_rounded,
-                  size: 18,
-                  color: Color(0xFF94A3B8),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 34,
-            child: Row(
-              children: [
-                Expanded(
-                  child: _FilterChipDropdown(
-                    label: selectedPayStatus,
-                    items: paymentStatuses,
-                    onSelected: onPayStatus,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _FilterChipDropdown(
-                    label: selectedDoctor,
-                    items: doctors,
-                    onSelected: onDoctor,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _FilterChipDropdown(
-                    label: selectedStatus,
-                    items: statuses,
-                    onSelected: onStatus,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: onPickDate,
-                    child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
                       height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        color: OpColors.primaryTint,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: OpColors.primary.withValues(alpha: 0.14),
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              dateLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: portalText(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF475569),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          const Icon(
-                            Icons.calendar_today_outlined,
-                            size: 13,
-                            color: Color(0xFF64748B),
-                          ),
-                        ],
+                      child: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: OpColors.primary,
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        style: portalText(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: OpColors.heading,
+                        ),
+                        cursorColor: OpColors.primary,
+                        textAlignVertical: TextAlignVertical.center,
+                        decoration: InputDecoration(
+                          hintText: 'Search by name, phone or PID',
+                          hintStyle: portalText(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    if (hasQuery)
+                      GestureDetector(
+                        onTap: controller.clear,
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 15,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 6.0;
+              final count = 1 + extraFilters.length;
+              final itemWidth =
+                  (constraints.maxWidth - (count - 1) * gap) / count;
+              final periodSelected = periodOptions.contains(selected);
+              final periodLabel = periodSelected ? selected : 'Period';
+
+              Widget chip({
+                required VoidCallback onTap,
+                required bool isSelected,
+                required IconData icon,
+                required String label,
+                VoidCallback? onClear,
+              }) {
+                final showClear = onClear != null;
+                return GestureDetector(
+                  onTap: onTap,
+                  child: Container(
+                    width: itemWidth,
+                    height: 32,
+                    padding: EdgeInsets.only(left: 8, right: showClear ? 6 : 8),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFF26204A)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFF26204A)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          icon,
+                          size: 13,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 11.5,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isSelected
+                                  ? Colors.white
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                        if (showClear) ...[
+                          const SizedBox(width: 2),
+                          GestureDetector(
+                            onTap: onClear,
+                            behavior: HitTestBehavior.opaque,
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ] else ...[
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 16,
+                            color: isSelected
+                                ? Colors.white
+                                : const Color(0xFF64748B),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return SizedBox(
+                height: 32,
+                width: double.infinity,
+                child: Row(
+                  children: [
+                    chip(
+                      onTap: onPickPeriod,
+                      isSelected: periodSelected,
+                      icon: Icons.schedule_rounded,
+                      label: periodLabel,
+                    ),
+                    for (final option in extraFilters) ...[
+                      const SizedBox(width: gap),
+                      Builder(
+                        builder: (_) {
+                          final isDate = option == 'Date';
+                          final isMonth = option == 'Month';
+                          final isRevenue = option == 'Revenue';
+                          final isSelected = isRevenue
+                              ? hasRevenueFilter
+                              : selected == option;
+                          final showClear = isRevenue
+                              ? hasRevenueFilter
+                              : (isSelected &&
+                                    (isDate || isMonth) &&
+                                    hasCustomRange);
+                          final label = isDate
+                              ? dateLabel
+                              : (isMonth
+                                    ? monthLabel
+                                    : (isRevenue ? revenueLabel : option));
+                          return chip(
+                            onTap: () => onSelected(option),
+                            isSelected: isSelected,
+                            icon: isDate
+                                ? Icons.date_range_rounded
+                                : (isMonth
+                                      ? Icons.calendar_month_rounded
+                                      : Icons.account_balance_wallet_outlined),
+                            label: label,
+                            onClear: showClear
+                                ? (isRevenue ? onClearRevenue : onClearCustom)
+                                : null,
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -507,65 +1322,467 @@ class _OnlineBookingSearchFiltersBar extends StatelessWidget {
   }
 }
 
-class _FilterChipDropdown extends StatelessWidget {
-  const _FilterChipDropdown({
-    required this.label,
-    required this.items,
-    required this.onSelected,
+class _RevenueSummary extends StatelessWidget {
+  const _RevenueSummary({
+    required this.clinic,
+    required this.lab,
+    required this.pharmacy,
+    this.totalPatientsOverride,
+    this.totalOverride,
+    this.totalDiscountOverride,
+    this.clinicOnly = false,
   });
 
-  final String label;
-  final List<String> items;
-  final ValueChanged<String> onSelected;
+  final _CategoryRevenueUi clinic;
+  final _CategoryRevenueUi lab;
+  final _CategoryRevenueUi pharmacy;
+  final int? totalPatientsOverride;
+  final int? totalOverride;
+  final int? totalDiscountOverride;
+  final bool clinicOnly;
+
+  static const _ink = Color(0xFFF8FAFC);
+  static const _muted = Color(0xFFC7C5DA);
+  static const _cash = Color(0xFF86EFAC);
+  static const _online = Color(0xFF38BDF8);
+  static const _disc = Color(0xFFFBBF24);
+  static const _due = Color(0xFFF87171);
+  static const _clinic = Color(0xFF60A5FA);
+  static const _lab = Color(0xFFA78BFA);
+  static const _pharmacy = Color(0xFF6EE7B7);
+  static const _border = Color(0x1AFFFFFF);
+  static const _borderStrong = Color(0x26FFFFFF);
+
+  String _rupee(int v) => '₹${_OpOnlineBookingScreenState._formatCurrency(v)}';
+
+  Color _amt(Color base, int value) =>
+      value == 0 ? base.withValues(alpha: 0.55) : base;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      onSelected: onSelected,
-      offset: const Offset(0, 36),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      itemBuilder: (_) => [
-        for (final item in items)
-          PopupMenuItem(
-            value: item,
-            child: Text(
-              item,
-              style: portalText(
-                fontSize: 13,
-                fontWeight: item == label ? FontWeight.w700 : FontWeight.w500,
-                color: OpColors.heading,
+    final total =
+        totalOverride ??
+        (clinicOnly
+            ? clinic.total
+            : (clinic.total + lab.total + pharmacy.total));
+    final totalCash = clinicOnly
+        ? clinic.cash
+        : (clinic.cash + lab.cash + pharmacy.cash);
+    final totalOnline = clinicOnly
+        ? clinic.online
+        : (clinic.online + lab.online + pharmacy.online);
+    final fromCats = clinicOnly
+        ? clinic.discount
+        : (clinic.discount + lab.discount + pharmacy.discount);
+    final totalDiscount =
+        (totalDiscountOverride != null && totalDiscountOverride! > 0)
+        ? totalDiscountOverride!
+        : fromCats;
+    final totalDue = clinicOnly
+        ? clinic.due
+        : (clinic.due + lab.due + pharmacy.due);
+    final grandFootFall = clinicOnly
+        ? clinic.footFall
+        : (clinic.footFall + lab.footFall + pharmacy.footFall);
+    final footfall = grandFootFall > 0
+        ? grandFootFall
+        : (totalPatientsOverride ?? 0);
+
+    final rows =
+        <({String label, Color accent, _CategoryRevenueUi data, bool alt})>[
+          (label: 'Clinic', accent: _clinic, data: clinic, alt: false),
+          if (!clinicOnly) ...[
+            (label: 'Lab', accent: _lab, data: lab, alt: true),
+            (label: 'Pharmacy', accent: _pharmacy, data: pharmacy, alt: false),
+          ],
+        ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF26204A),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0x26FFFFFF)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x73000000),
+              blurRadius: 32,
+              offset: Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'TOTAL COLLECTED',
+                  style: portalText(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: _muted,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _rupee(total),
+                  style: portalText(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: _ink,
+                    height: 1,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.07),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: _border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: _pharmacy,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Footfall: $footfall',
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: _ink.withValues(alpha: 0.9),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(height: 1, color: _border),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  _tableHeader(),
+                  for (final r in rows)
+                    _tableRow(
+                      label: r.label,
+                      accent: r.accent,
+                      data: r.data,
+                      alt: r.alt,
+                    ),
+                  _tableFooter(
+                    footfall: footfall,
+                    cash: totalCash,
+                    online: totalOnline,
+                    discount: totalDiscount,
+                    due: totalDue,
+                    total: total,
+                  ),
+                ],
               ),
             ),
-          ),
-      ],
-      child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _vSep() => Container(
+    width: 1,
+    color: _border,
+    margin: const EdgeInsets.symmetric(vertical: 1),
+  );
+
+  Widget _cell(
+    String text, {
+    required Color color,
+    FontWeight weight = FontWeight.w600,
+    TextAlign align = TextAlign.right,
+    int flex = 3,
+    double fontSize = 13,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 4),
+  }) {
+    return Expanded(
+      flex: flex,
+      child: Container(
+        padding: padding,
+        alignment: align == TextAlign.left
+            ? Alignment.centerLeft
+            : align == TextAlign.center
+            ? Alignment.center
+            : Alignment.centerRight,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: align == TextAlign.left
+              ? Alignment.centerLeft
+              : align == TextAlign.center
+              ? Alignment.center
+              : Alignment.centerRight,
+          child: Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            textAlign: align,
+            style: portalText(
+              fontSize: fontSize,
+              fontWeight: weight,
+              color: color,
+              height: 1.1,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tableHeader() {
+    Widget h(
+      String t, {
+      Color color = _muted,
+      TextAlign align = TextAlign.right,
+      int flex = 3,
+      EdgeInsetsGeometry? padding,
+    }) => _cell(
+      t,
+      color: color,
+      weight: FontWeight.w600,
+      align: align,
+      flex: flex,
+      fontSize: 12,
+      padding: padding ?? const EdgeInsets.symmetric(horizontal: 4),
+    );
+
+    return Container(
+      color: Colors.white.withValues(alpha: 0.05),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: IntrinsicHeight(
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            h(
+              'DEPT',
+              align: TextAlign.left,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+            ),
+            _vSep(),
+            h('FF', align: TextAlign.center, flex: 2),
+            _vSep(),
+            h('CASH', color: _cash, flex: 4),
+            _vSep(),
+            h('ONLINE', color: _online, flex: 5),
+            _vSep(),
+            h('DISC', color: _disc, flex: 4),
+            _vSep(),
+            h('DUE', color: _due, flex: 4),
+            _vSep(),
+            h(
+              'TOTAL',
+              color: _ink,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tableRow({
+    required String label,
+    required Color accent,
+    required _CategoryRevenueUi data,
+    required bool alt,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: alt ? Colors.white.withValues(alpha: 0.02) : null,
+        border: const Border(top: BorderSide(color: _border)),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: portalText(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF475569),
+              flex: 5,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8, right: 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: portalText(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: Color(0xFF64748B),
+            _vSep(),
+            _cell(
+              '${data.footFall}',
+              color: _muted,
+              align: TextAlign.center,
+              flex: 2,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(data.cash),
+              color: _amt(_cash, data.cash),
+              weight: data.cash == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(data.online),
+              color: _amt(_online, data.online),
+              weight: data.online == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 5,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(data.discount),
+              color: _amt(_disc, data.discount),
+              weight: data.discount == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(data.due),
+              color: _amt(_due, data.due),
+              weight: data.due == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(data.total),
+              color: _ink,
+              weight: FontWeight.w700,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tableFooter({
+    required int footfall,
+    required int cash,
+    required int online,
+    required int discount,
+    required int due,
+    required int total,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: const BoxDecoration(
+        color: Color(0x0FFFFFFF),
+        border: Border(top: BorderSide(color: _borderStrong, width: 1)),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _cell(
+              'Total',
+              color: _ink,
+              weight: FontWeight.w700,
+              align: TextAlign.left,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+            ),
+            _vSep(),
+            _cell(
+              '$footfall',
+              color: _ink.withValues(alpha: 0.9),
+              weight: FontWeight.w700,
+              align: TextAlign.center,
+              flex: 2,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(cash),
+              color: cash == 0 ? _cash.withValues(alpha: 0.65) : _cash,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(online),
+              color: _online,
+              weight: FontWeight.w700,
+              flex: 5,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(discount),
+              color: discount == 0 ? _disc.withValues(alpha: 0.65) : _disc,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(due),
+              color: due == 0 ? _due.withValues(alpha: 0.65) : _due,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
+            _vSep(),
+            _cell(
+              _rupee(total),
+              color: _ink,
+              weight: FontWeight.w700,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
             ),
           ],
         ),
@@ -574,59 +1791,108 @@ class _FilterChipDropdown extends StatelessWidget {
   }
 }
 
-class _ActionButtonsRow extends StatelessWidget {
-  const _ActionButtonsRow({
-    required this.showInactive,
-    required this.onRefresh,
-    required this.onExport,
-    required this.onInactive,
-  });
+// class _WalkinHeaderAction extends StatelessWidget {
+//   const _WalkinHeaderAction({
+//     required this.onTap,
+//     required this.label,
+//     required this.icon,
+//     required this.filled,
+//   });
+//
+//   final VoidCallback? onTap;
+//   final String label;
+//   final IconData icon;
+//   final bool filled;
+//
+//   @override
+//   Widget build(BuildContext context) {
+//     final fg = filled ? Colors.white : OpColors.primary;
+//     return Material(
+//       color: filled ? OpColors.primary : Colors.white,
+//       elevation: 0,
+//       shadowColor: Colors.transparent,
+//       borderRadius: BorderRadius.circular(14),
+//       clipBehavior: Clip.antiAlias,
+//       child: InkWell(
+//         onTap: onTap,
+//         borderRadius: BorderRadius.circular(14),
+//         child: Container(
+//           height: 46,
+//           alignment: Alignment.center,
+//           decoration: BoxDecoration(
+//             borderRadius: BorderRadius.circular(14),
+//             border: filled
+//                 ? null
+//                 : Border.all(color: const Color(0xFFE2E8F0)),
+//           ),
+//           child: Row(
+//             mainAxisAlignment: MainAxisAlignment.center,
+//             children: [
+//               Icon(icon, size: 17, color: fg),
+//               const SizedBox(width: 8),
+//               Flexible(
+//                 child: Text(
+//                   label,
+//                   maxLines: 1,
+//                   overflow: TextOverflow.ellipsis,
+//                   style: portalText(
+//                     fontSize: 13,
+//                     fontWeight: FontWeight.w800,
+//                     color: fg,
+//                   ),
+//                 ),
+//               ),
+//             ],
+//           ),
+//         ),
+//       ),
+//     );
+//   }
+// }
 
-  final bool showInactive;
-  final VoidCallback onRefresh;
-  final VoidCallback onExport;
-  final VoidCallback onInactive;
+class _WalkinStatsGrid extends StatelessWidget {
+  const _WalkinStatsGrid({required this.metrics});
+
+  final List<OpMetricUi> metrics;
 
   @override
   Widget build(BuildContext context) {
+    if (metrics.isEmpty) return const SizedBox.shrink();
+    final cards = metrics.take(4).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: _ActionBtn(
-              icon: Icons.refresh_rounded,
-              label: 'Refresh',
-              color: const Color(0xFF334155),
-              bg: Colors.white,
-              border: const Color(0xFFE2E8F0),
-              onTap: onRefresh,
-            ),
+          Row(
+            children: [
+              const Icon(
+                Icons.trending_up_rounded,
+                size: 15,
+                color: OpColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'OVERVIEW STATS',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _ActionBtn(
-              icon: Icons.download_rounded,
-              label: 'Export CSV',
-              color: const Color(0xFF047857),
-              bg: const Color(0xFFECFDF5),
-              border: const Color(0xFFBBF7D0),
-              onTap: onExport,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _ActionBtn(
-              icon: Icons.person_off_outlined,
-              label: 'Inactive',
-              color: showInactive
-                  ? Colors.white
-                  : const Color(0xFFDC2626),
-              bg: showInactive
-                  ? const Color(0xFFDC2626)
-                  : const Color(0xFFFEF2F2),
-              border: const Color(0xFFFECACA),
-              onTap: onInactive,
+          const SizedBox(height: 6),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < cards.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 5),
+                  Expanded(child: _CompactStatCard(data: cards[i])),
+                ],
+              ],
             ),
           ),
         ],
@@ -635,207 +1901,254 @@ class _ActionButtonsRow extends StatelessWidget {
   }
 }
 
-class _ActionBtn extends StatelessWidget {
-  const _ActionBtn({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.bg,
-    required this.border,
-    required this.onTap,
-  });
+class _CompactStatCard extends StatelessWidget {
+  const _CompactStatCard({required this.data});
 
-  final IconData icon;
-  final String label;
-  final Color color;
-  final Color bg;
-  final Color border;
-  final VoidCallback onTap;
+  final OpMetricUi data;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white, data.tint.withValues(alpha: 0.4)],
+        ),
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: border),
+        border: Border.all(color: data.accent.withValues(alpha: 0.16)),
+        boxShadow: [
+          BoxShadow(
+            color: data.accent.withValues(alpha: 0.05),
+            blurRadius: 5,
+            offset: const Offset(0, 1),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 5),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              width: 16,
+              height: 16,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: data.tint,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: data.accent.withValues(alpha: 0.14)),
+              ),
+              child: Icon(data.icon, size: 9, color: data.accent),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            data.title,
+            softWrap: true,
+            maxLines: 2,
+            overflow: TextOverflow.visible,
+            style: portalText(
+              fontSize: 8,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.1,
+              height: 1.15,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              data.value,
+              maxLines: 1,
+              style: portalText(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.25,
+                height: 1.05,
+                color: data.accent,
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (data.activeLabel != null) ...[
+            Text(
+              data.activeLabel!,
+              softWrap: true,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: portalText(
+                fontSize: 7,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+                color: const Color(0xFF059669),
+              ),
+            ),
+            if (data.inactiveLabel != null)
               Text(
-                label,
+                data.inactiveLabel!,
+                softWrap: true,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: portalText(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: color,
+                  fontSize: 7,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                  color: const Color(0xFFDC2626),
+                ),
+              ),
+          ] else if (data.subtitle.isNotEmpty)
+            Text(
+              data.subtitle,
+              softWrap: true,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: portalText(
+                fontSize: 7,
+                fontWeight: FontWeight.w500,
+                height: 1.2,
+                color: const Color(0xFF94A3B8),
+              ),
+            )
+          else
+            const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyWalkinState extends StatelessWidget {
+  const _EmptyWalkinState({
+    required this.hasSearch,
+    required this.onClearSearch,
+    required this.onAddPatient,
+  });
+
+  final bool hasSearch;
+  final VoidCallback onClearSearch;
+  final VoidCallback onAddPatient;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 28),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: OpColors.border),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x080F172A),
+              blurRadius: 12,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: OpColors.primaryTint,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: OpColors.primary.withValues(alpha: 0.14),
+                ),
+              ),
+              child: Icon(
+                hasSearch ? Icons.search_off_rounded : Icons.language_rounded,
+                size: 26,
+                color: OpColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              hasSearch
+                  ? 'No matching patients found'
+                  : 'No online bookings yet',
+              textAlign: TextAlign.center,
+              style: portalText(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: OpColors.heading,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              hasSearch
+                  ? 'Try searching with a different name, phone number, or PID.'
+                  : 'Online bookings for this period will appear here.',
+              textAlign: TextAlign.center,
+              style: portalText(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: OpColors.muted,
+                height: 1.35,
+              ),
+            ),
+            if (hasSearch) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: onClearSearch,
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: Text(
+                  'Clear Search',
+                  style: portalText(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: OpColors.primary,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: OpColors.primary,
+                  side: const BorderSide(color: OpColors.primary),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
                 ),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-
-class _OnlineBookingStatsGrid extends StatelessWidget {
-  const _OnlineBookingStatsGrid({required this.metrics});
-
-  final List<OpOnlineBookingMetricUi> metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    if (metrics.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          const gap = 8.0;
-          final cardWidth = (constraints.maxWidth - gap * 2) / 3;
-          return SizedBox(
-            height: 78,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: metrics.length,
-              separatorBuilder: (_, _) => const SizedBox(width: gap),
-              itemBuilder: (_, i) {
-                final m = metrics[i];
-                return _DoctorStyleStatCard(
-                  width: cardWidth,
-                  title: m.title,
-                  value: m.value,
-                  subtitle: m.subtitle,
-                  valueColor: m.accent,
-                  icon: m.icon,
-                  iconColor: m.accent,
-                  iconBg: m.tint,
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _DoctorStyleStatCard extends StatelessWidget {
-  const _DoctorStyleStatCard({
-    required this.width,
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.valueColor,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
+class _WalkinPatientCard extends StatelessWidget {
+  const _WalkinPatientCard({
+    required this.patient,
+    required this.statusUpdater,
+    this.onPatientUpdated,
+    this.clinicOnly = false,
   });
 
-  final double width;
-  final String title;
-  final String value;
-  final String subtitle;
-  final Color valueColor;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final OpWalkinPatientUi patient;
+  final BookingStatusUpdater statusUpdater;
+  final ValueChanged<OpWalkinPatientUi>? onPatientUpdated;
+  final bool clinicOnly;
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE8ECF2)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: OpColors.muted,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: portalText(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor,
-                    height: 1.05,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w500,
-                    color: OpColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 15, color: iconColor),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-
-class _BookingCard extends StatelessWidget {
-  const _BookingCard({
-    required this.booking,
-    required this.onActiveChanged,
-    required this.onSnack,
-  });
-
-  final OpOnlineBookingUi booking;
-  final ValueChanged<bool> onActiveChanged;
-  final ValueChanged<String> onSnack;
-
-  void _copy(BuildContext context, String text, String label) {
-    Clipboard.setData(ClipboardData(text: text));
+  void _copyPhone(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: patient.phone));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '$label copied',
+          'Phone copied',
           style: portalText(
             fontSize: 13,
             color: Colors.white,
@@ -850,21 +2163,22 @@ class _BookingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final b = booking;
+    final p = patient;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: OpColors.border),
         boxShadow: [
           BoxShadow(
-            color: OpColors.primary.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: OpColors.primary.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -880,9 +2194,9 @@ class _BookingCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  b.initials,
+                  p.initial,
                   style: portalText(
-                    fontSize: 13,
+                    fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: OpColors.primary,
                   ),
@@ -894,11 +2208,11 @@ class _BookingCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      b.name,
+                      p.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: OpColors.heading,
                         height: 1.15,
@@ -906,273 +2220,439 @@ class _BookingCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${b.age}y ${b.gender}  •  ${b.phone}',
+                      '${p.age}y · ${p.gender.isNotEmpty ? p.gender[0].toUpperCase() : ''}',
                       style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
+                        color: OpColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.phone_rounded,
+                          size: 12,
+                          color: OpColors.muted,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          p.phone,
+                          style: portalText(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: OpColors.secondary,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        GestureDetector(
+                          onTap: () => _copyPhone(context),
+                          child: const Icon(
+                            Icons.copy_rounded,
+                            size: 12,
+                            color: OpColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _BookingStatusPill(
+                    status: p.status,
+                    compact: true,
+                    onTap: () async {
+                      final updated = await showOpBookingStatusSheet(
+                        context: context,
+                        patient: p,
+                        useOnlineBookingStatuses: true,
+                        statusUpdater: statusUpdater,
+                      );
+                      if (updated != null) onPatientUpdated?.call(updated);
+                    },
+                  ),
+                  const SizedBox(height: 3),
+                  const _WalkinTypePill(rType: 'ONLINE', compact: true),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Divider(height: 1, color: Color(0xFFEEF0F7)),
+          const SizedBox(height: 7),
+
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: const Icon(
+                  Icons.medical_services_outlined,
+                  size: 13,
+                  color: OpColors.muted,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CONSULTING DOCTOR',
+                      style: portalText(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w700,
+                        color: OpColors.muted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    Text(
+                      p.doctor.isEmpty ||
+                              p.doctor == 'N/A' ||
+                              p.doctor.contains('Direct Lab')
+                          ? 'N/A'
+                          : p.doctor,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: OpColors.heading,
                       ),
                     ),
                   ],
                 ),
               ),
-              GestureDetector(
-                onTap: () => _copy(context, b.phone, 'Phone'),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: OpColors.blueTint,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: const Icon(
-                    Icons.phone_rounded,
-                    size: 15,
-                    color: OpColors.blue,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          const Divider(height: 1, color: Color(0xFFEEF0F7)),
-          const SizedBox(height: 9),
-          Row(
-            children: [
-              const Icon(
-                Icons.medical_services_outlined,
-                size: 14,
-                color: Color(0xFF64748B),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  b.doctorLine,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (p.visitDate.isNotEmpty && p.visitDate != 'N/A') ...[
+                const SizedBox(width: 6),
+                Text(
+                  p.visitDate,
                   style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF334155),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 5,
-            runSpacing: 5,
-            children: [
-              for (final s in b.services)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEEF2FF),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    s.label,
-                    style: portalText(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF4338CA),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(
-                Icons.access_time_rounded,
-                size: 13,
-                color: Color(0xFF475569),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  b.timeRange,
-                  style: portalText(
-                    fontSize: 12,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w700,
-                    color: OpColors.heading,
+                    color: const Color(0xFF1D4ED8),
                   ),
                 ),
-              ),
-              _StatusPill(
-                text: b.status.toUpperCase(),
-                color: const Color(0xFF059669),
-                bg: const Color(0xFFECFDF5),
-                border: const Color(0xFFA7F3D0),
-              ),
-              const SizedBox(width: 5),
-              _StatusPill(
-                text: b.payStatus.toUpperCase(),
-                color: const Color(0xFF0D9488),
-                bg: const Color(0xFFCCFBF1),
-                border: const Color(0xFF99F6E4),
-              ),
+              ],
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Appt ${b.apptDate}  •  Booked ${b.bookedOn}',
-            style: portalText(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF94A3B8),
+          const SizedBox(height: 7),
+          const Divider(height: 1, color: Color(0xFFEEF0F7)),
+          const SizedBox(height: 7),
+
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F6FC),
+              borderRadius: BorderRadius.circular(12),
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Icon(
-                Icons.check_circle_rounded,
-                size: 14,
-                color: Color(0xFF10B981),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                b.payType,
-                style: portalText(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF059669),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _copy(context, b.txnId, 'Txn ID'),
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          b.txnId,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: portalText(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFF94A3B8),
-                          ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ServiceChip(
+                        prefix: 'Clinic',
+                        value: p.clinic,
+                        color: OpColors.blue,
+                        onAdd: () async {
+                          final updated = await showOpAmountItemsSheet(
+                            context: context,
+                            patient: p,
+                            kind: OpAmountItemKind.clinic,
+                          );
+                          if (updated != null) onPatientUpdated?.call(updated);
+                        },
+                      ),
+                    ),
+                    if (!clinicOnly) ...[
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _ServiceChip(
+                          prefix: 'Lab',
+                          value: p.lab,
+                          color: OpColors.purple,
+                          onAdd: () async {
+                            final updated = await showOpAmountItemsSheet(
+                              context: context,
+                              patient: p,
+                              kind: OpAmountItemKind.lab,
+                            );
+                            if (updated != null) {
+                              onPatientUpdated?.call(updated);
+                            }
+                          },
                         ),
                       ),
-                      const SizedBox(width: 3),
-                      const Icon(
-                        Icons.copy_rounded,
-                        size: 11,
-                        color: Color(0xFF94A3B8),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _ServiceChip(
+                          prefix: 'Pharmacy',
+                          value: p.pharmacy,
+                          color: OpColors.green,
+                          onAdd: () async {
+                            final updated = await showOpAmountItemsSheet(
+                              context: context,
+                              patient: p,
+                              kind: OpAmountItemKind.pharmacy,
+                            );
+                            if (updated != null) {
+                              onPatientUpdated?.call(updated);
+                            }
+                          },
+                        ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              ),
-              Text(
-                'Total: ₹${b.total}',
-                textAlign: TextAlign.right,
-                style: portalText(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: OpColors.heading,
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _CategoryPayStatusChip(
+                        label: 'Clinic',
+                        status: p.categoryStatuses.$1,
+                      ),
+                    ),
+                    if (!clinicOnly) ...[
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _CategoryPayStatusChip(
+                          label: 'Lab',
+                          status: p.categoryStatuses.$2,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _CategoryPayStatusChip(
+                          label: 'Pharmacy',
+                          status: p.categoryStatuses.$3,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                const Divider(height: 1, color: Color(0xFFE8E5F5)),
+                const SizedBox(height: 7),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _BillCell(
+                        label: 'TOTAL BILL',
+                        value: p.total,
+                        valueColor: OpColors.heading,
+                      ),
+                    ),
+                    _VerticalDivider(),
+                    Expanded(
+                      child: _CategoryDiscountCell(
+                        clinic: p.categoryDiscounts.$1,
+                        lab: p.categoryDiscounts.$2,
+                        pharmacy: p.categoryDiscounts.$3,
+                        clinicOnly: clinicOnly,
+                      ),
+                    ),
+                    _VerticalDivider(),
+                    Expanded(
+                      child: _BillCell(
+                        label: 'DUE AMOUNT',
+                        value: p.due,
+                        valueColor: p.due == '₹0'
+                            ? OpColors.muted
+                            : OpColors.orange,
+                      ),
+                    ),
+                    _VerticalDivider(),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            'PAID AMOUNT',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w700,
+                              color: OpColors.muted,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              p.paid,
+                              style: portalText(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: OpColors.green,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: OpColors.green.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              p.payType,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: portalText(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: OpColors.green,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
+          const Divider(height: 1, color: Color(0xFFEEF0F7)),
+          const SizedBox(height: 7),
+
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                'Reschedule: ${b.reschedule ? 'Yes' : 'No'}',
-                style: portalText(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF64748B),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.bookmark_outline_rounded,
+                          size: 12,
+                          color: OpColors.muted,
+                        ),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(
+                            p.bookedByCode.isNotEmpty
+                                ? 'Booked: ${p.bookedBy} (${p.bookedByCode})'
+                                : 'Booked: ${p.bookedBy}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: OpColors.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (p.createdDate.isNotEmpty ||
+                        p.createdTime.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 11,
+                            color: OpColors.blue,
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: p.createdTime.isNotEmpty
+                                        ? '${p.createdDate} • ${p.createdTime}'
+                                        : p.createdDate,
+                                    style: portalText(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: OpColors.blue,
+                                    ),
+                                  ),
+                                  if (p.referredCustomer.isNotEmpty)
+                                    TextSpan(
+                                      text: ' | ${p.referredCustomer}',
+                                      style: portalText(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: OpColors.muted,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-              const Spacer(),
-              _CountBadge(
-                icon: Icons.description_outlined,
-                count: b.reportsCount,
-                color: OpColors.blue,
               ),
               const SizedBox(width: 6),
-              _CountBadge(
-                icon: Icons.medication_outlined,
-                count: b.prescriptionsCount,
-                color: OpColors.purple,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: Color(0xFFEEF0F7)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Text(
-                b.active ? 'ACTIVE' : 'INACTIVE',
-                style: portalText(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: b.active
-                      ? const Color(0xFF059669)
-                      : const Color(0xFF94A3B8),
-                ),
-              ),
-              Transform.scale(
-                scale: 0.7,
-                child: Switch.adaptive(
-                  value: b.active,
-                  activeThumbColor: Colors.white,
-                  activeTrackColor: const Color(0xFF10B981),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: onActiveChanged,
-                ),
-              ),
-              const Spacer(),
-              _IconAction(
-                icon: Icons.visibility_outlined,
-                color: const Color(0xFF3B82F6),
-                onTap: () => onSnack('View booking'),
-              ),
-              const SizedBox(width: 5),
-              _IconAction(
-                icon: Icons.edit_outlined,
-                color: const Color(0xFFEA580C),
-                onTap: () => onSnack('Edit booking'),
-              ),
-              const SizedBox(width: 5),
-              _IconAction(
-                icon: Icons.videocam_rounded,
-                color: const Color(0xFF22C55E),
-                onTap: () => onSnack('Starting consult for ${b.name}'),
-              ),
-              const SizedBox(width: 5),
-              _RxIconAction(onTap: () => onSnack('Prescription')),
-              const SizedBox(width: 5),
-              _IconAction(
-                icon: Icons.monitor_heart_outlined,
+              _ActionIcon(
+                icon: Icons.favorite_border_rounded,
                 color: const Color(0xFFEC4899),
-                onTap: () => onSnack('Vitals'),
+                onTap: () async {
+                  final updated = await showOpVitalsSheet(
+                    context: context,
+                    patient: p,
+                  );
+                  if (updated != null) onPatientUpdated?.call(updated);
+                },
               ),
-              const SizedBox(width: 5),
-              _IconAction(
-                icon: Icons.request_quote_outlined,
-                color: const Color(0xFF15803D),
-                onTap: () => onSnack('Billing'),
-              ),
-              const SizedBox(width: 5),
-              _IconAction(
-                icon: Icons.star_rounded,
-                color: const Color(0xFFCBD5E1),
-                bg: const Color(0xFFF8FAFC),
-                onTap: () => onSnack('Favorite'),
+              if (!p.isLabBilling) ...[
+                const SizedBox(width: 3),
+                _RxActionIcon(
+                  onTap: () =>
+                      showOpPrescriptionSheet(context: context, patient: p),
+                ),
+              ],
+              if (!clinicOnly) ...[
+                const SizedBox(width: 3),
+                _PrintBillActionIcon(
+                  hasInvoice: p.hasInvoice,
+                  onTap: () async {
+                    final updated = await showOpInvoiceSheet(
+                      context: context,
+                      patient: p,
+                    );
+                    if (updated != null) onPatientUpdated?.call(updated);
+                  },
+                ),
+              ],
+              const SizedBox(width: 3),
+              _ActionIcon(
+                icon: Icons.more_vert_rounded,
+                color: const Color(0xFF64748B),
+                onTap: () async {
+                  final updated = await showOpPatientActionsSheet(
+                    context: context,
+                    patient: p,
+                  );
+                  if (updated != null) onPatientUpdated?.call(updated);
+                },
               ),
             ],
           ),
@@ -1182,159 +2662,554 @@ class _BookingCard extends StatelessWidget {
   }
 }
 
-class _CountBadge extends StatelessWidget {
-  const _CountBadge({
-    required this.icon,
-    required this.count,
-    required this.color,
-  });
+class _WalkinTypePill extends StatelessWidget {
+  const _WalkinTypePill({required this.rType, this.compact = false});
 
-  final IconData icon;
-  final int count;
-  final Color color;
+  final String rType;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: 26,
-          height: 26,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Icon(icon, size: 13, color: color),
-        ),
-        if (count > 0)
-          Positioned(
-            right: -3,
-            top: -3,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: Text(
-                '$count',
-                style: portalText(
-                  fontSize: 8,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
+    const color = OpColors.blue;
+    const bg = OpColors.blueTint;
+    final border = OpColors.blue.withValues(alpha: 0.28);
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.text,
-    required this.color,
-    required this.bg,
-    required this.border,
-  });
-
-  final String text;
-  final Color color;
-  final Color bg;
-  final Color border;
-
-  @override
-  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 7 : 10,
+        vertical: compact ? 3 : 5,
+      ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: border),
       ),
-      child: Text(
-        text,
-        style: portalText(
-          fontSize: 9,
-          fontWeight: FontWeight.w800,
-          color: color,
-          letterSpacing: 0.2,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.language_rounded, size: compact ? 11 : 13, color: color),
+          SizedBox(width: compact ? 3 : 4),
+          Text(
+            rType,
+            style: portalText(
+              fontSize: compact ? 9 : 10.5,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _IconAction extends StatelessWidget {
-  const _IconAction({
-    required this.icon,
+class _BookingStatusPill extends StatelessWidget {
+  const _BookingStatusPill({
+    required this.status,
     required this.onTap,
-    this.color = const Color(0xFF475569),
-    this.bg = Colors.white,
+    this.compact = false,
   });
 
-  final IconData icon;
+  final String status;
   final VoidCallback onTap;
-  final Color color;
-  final Color bg;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final normalized = status.trim().toUpperCase();
+    final Color color;
+    final Color bg;
+    final Color border;
+    final IconData icon;
+
+    switch (normalized) {
+      case 'PENDING':
+        color = const Color(0xFFD97706);
+        bg = const Color(0xFFFEF3C7);
+        border = const Color(0xFFFDE68A);
+        icon = Icons.schedule_rounded;
+        break;
+      case 'CONSULTING':
+        color = const Color(0xFF7C3AED);
+        bg = const Color(0xFFF5F3FF);
+        border = const Color(0xFFDDD6FE);
+        icon = Icons.medical_services_rounded;
+        break;
+      case 'COMPLETED':
+        color = const Color(0xFF059669);
+        bg = const Color(0xFFECFDF5);
+        border = const Color(0xFFBBF7D0);
+        icon = Icons.task_alt_rounded;
+        break;
+      case 'CANCELLED':
+        color = const Color(0xFFDC2626);
+        bg = const Color(0xFFFEF2F2);
+        border = const Color(0xFFFECACA);
+        icon = Icons.cancel_rounded;
+        break;
+      default:
+        color = const Color(0xFF1D4ED8);
+        bg = const Color(0xFFEFF6FF);
+        border = const Color(0xFFBFDBFE);
+        icon = Icons.check_circle_rounded;
+    }
+
     return Material(
       color: bg,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          width: 30,
-          height: 30,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 7 : 10,
+            vertical: compact ? 3 : 5,
           ),
-          child: Icon(icon, size: 15, color: color),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: compact ? 11 : 13, color: color),
+              SizedBox(width: compact ? 3 : 4),
+              Text(
+                normalized.isEmpty ? 'CONFIRMED' : normalized,
+                style: portalText(
+                  fontSize: compact ? 9 : 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: compact ? 13 : 15,
+                color: color,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _RxIconAction extends StatelessWidget {
-  const _RxIconAction({required this.onTap});
+class _CategoryPayStatusChip extends StatelessWidget {
+  const _CategoryPayStatusChip({required this.label, required this.status});
 
-  final VoidCallback onTap;
+  final String label;
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.trim();
+    final Color textColor;
+    final Color bg;
+    final Color border;
+    final display = normalized == 'Empty' || normalized.isEmpty
+        ? 'N/A'
+        : normalized;
+
+    switch (normalized.toLowerCase()) {
+      case 'paid':
+        textColor = const Color(0xFF047857);
+        bg = const Color(0xFFECFDF5);
+        border = const Color(0xFFBBF7D0);
+        break;
+      case 'partial':
+        textColor = const Color(0xFFD97706);
+        bg = const Color(0xFFFEF3C7);
+        border = const Color(0xFFFDE68A);
+        break;
+      case 'due':
+        textColor = const Color(0xFFDC2626);
+        bg = const Color(0xFFFEF2F2);
+        border = const Color(0xFFFECACA);
+        break;
+      default:
+        textColor = const Color(0xFF94A3B8);
+        bg = const Color(0xFFF8FAFC);
+        border = const Color(0xFFE2E8F0);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: portalText(
+              fontSize: 7,
+              fontWeight: FontWeight.w700,
+              color: OpColors.muted,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            display.toUpperCase(),
+            style: portalText(
+              fontSize: 8,
+              fontWeight: FontWeight.w800,
+              color: textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PayStatusChip extends StatelessWidget {
+  const _PayStatusChip({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = status.trim().toUpperCase();
+    final Color textColor;
+    final Color dotColor;
+    final Color bg;
+    final Color border;
+
+    if (normalized == 'PAID') {
+      textColor = const Color(0xFF047857);
+      dotColor = const Color(0xFF22C55E);
+      bg = const Color(0xFFECFDF5);
+      border = const Color(0xFFBBF7D0);
+    } else if (normalized == 'PARTIAL') {
+      textColor = OpColors.blue;
+      dotColor = OpColors.blue;
+      bg = OpColors.blueTint;
+      border = OpColors.blue.withValues(alpha: 0.25);
+    } else if (normalized == 'DUE') {
+      textColor = OpColors.orange;
+      dotColor = OpColors.orange;
+      bg = OpColors.orangeTint;
+      border = OpColors.orange.withValues(alpha: 0.25);
+    } else {
+      textColor = OpColors.muted;
+      dotColor = OpColors.muted;
+      bg = const Color(0xFFF1F5F9);
+      border = const Color(0xFFE2E8F0);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            normalized.isEmpty ? 'N/A' : normalized,
+            style: portalText(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ServiceChip extends StatelessWidget {
+  const _ServiceChip({
+    required this.prefix,
+    required this.value,
+    required this.color,
+    required this.onAdd,
+  });
+
+  final String prefix;
+  final String value;
+  final Color color;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(8),
+      color: color.withValues(alpha: 0.075),
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        onTap: onAdd,
+        borderRadius: BorderRadius.circular(10),
         child: Container(
-          width: 30,
-          height: 30,
-          alignment: Alignment.center,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 7),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: color.withValues(alpha: 0.17)),
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  prefix,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      style: portalText(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 3),
+              Container(
+                width: 18,
+                height: 18,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.add_rounded, size: 13, color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryDiscountCell extends StatelessWidget {
+  const _CategoryDiscountCell({
+    required this.clinic,
+    required this.lab,
+    required this.pharmacy,
+    this.clinicOnly = false,
+  });
+
+  final String clinic;
+  final String lab;
+  final String pharmacy;
+  final bool clinicOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          'DISCOUNT',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: portalText(
+            fontSize: 8.5,
+            fontWeight: FontWeight.w700,
+            color: OpColors.muted,
+            letterSpacing: 0.3,
+          ),
+        ),
+        const SizedBox(height: 2),
+        _discLine(clinic, OpColors.blue),
+        if (!clinicOnly) ...[
+          _discLine(lab, OpColors.purple),
+          _discLine(pharmacy, OpColors.green),
+        ],
+      ],
+    );
+  }
+
+  Widget _discLine(String value, Color color) {
+    final empty = value.endsWith('—');
+    return Padding(
+      padding: const EdgeInsets.only(top: 1),
+      child: Text(
+        value,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: portalText(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          height: 1.15,
+          color: empty ? OpColors.muted : color,
+        ),
+      ),
+    );
+  }
+}
+
+class _BillCell extends StatelessWidget {
+  const _BillCell({
+    required this.label,
+    required this.value,
+    required this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: portalText(
+            fontSize: 8.5,
+            fontWeight: FontWeight.w700,
+            color: OpColors.muted,
+            letterSpacing: 0.3,
+          ),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
           child: Text(
-            'Rx',
+            value,
             style: portalText(
-              fontSize: 11,
+              fontSize: 13.5,
               fontWeight: FontWeight.w800,
-              color: const Color(0xFF14B8A6),
-              height: 1,
+              color: valueColor,
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _VerticalDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 36,
+      color: const Color(0xFFE8E5F5),
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+    );
+  }
+}
+
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, size: 16, color: color),
+      ),
+    );
+  }
+}
+
+class _RxActionIcon extends StatelessWidget {
+  const _RxActionIcon({required this.onTap});
+
+  final VoidCallback onTap;
+
+  static const _teal = Color(0xFF0F766E);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0FDFA),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFF99F6E4)),
+        ),
+        child: Text(
+          'Rx',
+          style: portalText(
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            color: _teal,
+            height: 1,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrintBillActionIcon extends StatelessWidget {
+  const _PrintBillActionIcon({required this.onTap, required this.hasInvoice});
+
+  final VoidCallback onTap;
+  final bool hasInvoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = hasInvoice
+        ? const Color(0xFF1D4ED8)
+        : const Color(0xFF059669);
+    final bg = hasInvoice ? const Color(0xFFDBEAFE) : const Color(0xFFECFDF5);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(Icons.print_rounded, size: 16, color: color),
       ),
     );
   }

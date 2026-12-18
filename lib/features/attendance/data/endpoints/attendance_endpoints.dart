@@ -1,10 +1,24 @@
-class AttendanceEndpoints {
+ class AttendanceEndpoints {
   const AttendanceEndpoints._();
-
   static const String _base = 'https://api.timelyhealth.in/api';
-
-  static String myAttendance(String employeeId) =>
-      '$_base/attendance/myattendanceforapp/${Uri.encodeComponent(employeeId)}';
+  static String myAttendance(
+    String employeeId, {
+    int? month,
+    int? year,
+  }) {
+    final uri = Uri.parse(
+      '$_base/attendance/myattendanceforapp/${Uri.encodeComponent(employeeId)}',
+    );
+    if (month == null || year == null) return uri.toString();
+    return uri
+        .replace(
+          queryParameters: {
+            'month': '$month',
+            'year': '$year',
+          },
+        )
+        .toString();
+  }
 
   static String myShift(String employeeId) =>
       '$_base/shifts/employee/${Uri.encodeComponent(employeeId)}';

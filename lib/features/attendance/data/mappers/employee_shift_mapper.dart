@@ -27,6 +27,16 @@ class EmployeeShiftMapper {
               timeRange: change.timeRange,
               effectiveFrom: change.effectiveFrom,
             ),
+      currentWeek: model.currentWeek,
+      weekwiseShifts: [
+        for (final week in model.weekwiseShifts)
+          WeekwiseShift(
+            week: week.week,
+            shiftType: week.shiftType,
+            shiftName: week.shiftName,
+            timeRange: week.timeRange,
+          ),
+      ],
     );
   }
 }

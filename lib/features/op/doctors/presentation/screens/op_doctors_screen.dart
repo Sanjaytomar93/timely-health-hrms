@@ -9,8 +9,8 @@ import 'package:timelay_health/features/op/doctors/presentation/models/op_doctor
 import 'package:timelay_health/features/op/doctors/presentation/screens/op_add_doctor_screen.dart';
 import 'package:timelay_health/features/op/doctors/presentation/utils/op_doctors_export.dart';
 import 'package:timelay_health/features/op/appointments/presentation/screens/op_appointment_slots_screen.dart';
-import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 
 class OpDoctorsScreen extends StatefulWidget {
   const OpDoctorsScreen({super.key, this.onMenuTap});
@@ -279,7 +279,11 @@ class _OpDoctorsScreenState extends State<OpDoctorsScreen> {
       color: OpColors.background,
       child: Column(
         children: [
-          _DoctorsTopBar(onMenuTap: widget.onMenuTap),
+          OpTopBar(
+            title: 'Doctors',
+            subtitle: 'Manage OP doctors',
+            onMenuTap: widget.onMenuTap,
+          ),
           Expanded(
             child: RefreshIndicator(
               color: OpColors.primary,
@@ -1073,68 +1077,6 @@ class _StatusFilterChip extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DoctorsTopBar extends StatelessWidget {
-  const _DoctorsTopBar({this.onMenuTap});
-  final VoidCallback? onMenuTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: onMenuTap,
-            child: Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: OpColors.primaryTint,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: SvgPicture.asset(
-                'assets/icons/top_bar/ic_top_menu.svg',
-                width: 18,
-                height: 18,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Doctors',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                  ),
-                ),
-                Text(
-                  'Manage OP doctors',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.75),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const TopNotificationButton(),
-        ],
       ),
     );
   }

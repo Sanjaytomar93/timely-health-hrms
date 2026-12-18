@@ -144,7 +144,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     if (!_initializedRoute) {
       _initializedRoute = true;
       final currentRoute = ModalRoute.of(context)?.settings.name ?? '';
-      final isHome = currentRoute == AppRoutes.home ||
+      final isHome =
+          currentRoute == AppRoutes.home ||
           currentRoute == AppRoutes.adminDashboard ||
           currentRoute == '/' ||
           currentRoute.isEmpty;
@@ -163,6 +164,10 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.payrollDashboard ||
           currentRoute == AppRoutes.employeePayroll) {
         _expanded.add('admin');
+      } else if (currentRoute == AppRoutes.leaveList ||
+          currentRoute == AppRoutes.leaves ||
+          currentRoute == AppRoutes.adminOtClaims) {
+        _expanded.add('requests');
       } else if (currentRoute == AppRoutes.opManagement ||
           currentRoute == AppRoutes.opDashboard ||
           currentRoute == AppRoutes.opWalkin ||
@@ -203,6 +208,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           ..remove('attendance')
           ..remove('admin')
           ..remove('op')
+          ..remove('requests')
           ..remove('event')
           ..remove('expense');
         _expanded.add(id);
@@ -239,7 +245,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     final navigator = Navigator.of(context);
     final currentRoute = ModalRoute.of(context)?.settings.name ?? '';
 
-    final isHomeActive = currentRoute == AppRoutes.home ||
+    final isHomeActive =
+        currentRoute == AppRoutes.home ||
         currentRoute == AppRoutes.adminDashboard ||
         currentRoute == '/' ||
         currentRoute.isEmpty;
@@ -295,12 +302,14 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           AppRoutes.lateToday,
           AppRoutes.employeeList,
           AppRoutes.leaveList,
+          AppRoutes.adminOtClaims,
           AppRoutes.leaves,
           AppRoutes.workRoster,
           AppRoutes.adminShift,
           AppRoutes.payrollDashboard,
           AppRoutes.adminExpense,
           AppRoutes.adminOtherExpense,
+          AppRoutes.adminVisitData,
           AppRoutes.events,
           AppRoutes.myEvents,
           AppRoutes.visits,
@@ -311,7 +320,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           AppRoutes.letters,
           AppRoutes.holidayCalendar,
           AppRoutes.profile,
-          AppRoutes.digitalLeads,
+          // AppRoutes.digitalLeads,
           AppRoutes.locationManagement,
           AppRoutes.campManagement,
           ..._opRoutes,
@@ -364,8 +373,9 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     required List<_OpMenuItem> opItems,
   }) {
     if (opItems.isEmpty) return const [];
-    final opActiveTab =
-        OpShellNavigator.isActive ? OpShellNavigator.currentTab : null;
+    final opActiveTab = OpShellNavigator.isActive
+        ? OpShellNavigator.currentTab
+        : null;
 
     return [
       _ExpandableMenuCard(
@@ -383,8 +393,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
               isSelected: OpShellNavigator.isActive
                   ? OpShellNavigator.tabFromRoute(item.route) == opActiveTab
                   : (currentRoute == item.route ||
-                      (item.route == AppRoutes.opDashboard &&
-                          currentRoute == AppRoutes.opManagement)),
+                        (item.route == AppRoutes.opDashboard &&
+                            currentRoute == AppRoutes.opManagement)),
               onTap: () => _open(route: item.route),
             ),
         ],
@@ -466,18 +476,20 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           ),
         ],
       ),
-      _MenuCard(
+      _ExpandableMenuCard(
         title: 'Requests',
-        subtitle: 'Leave requests',
+        subtitle: 'Leave & overtime claims',
         icon: Icons.article_outlined,
         iconBg: const Color(0xFFFEF3C7),
         iconColor: const Color(0xFFD97706),
-        isSelected: currentRoute == AppRoutes.leaveList ||
-            currentRoute == AppRoutes.leaves,
+        expanded: _expanded.contains('requests'),
+        onToggle: () => _toggle('requests'),
         badge: _pendingLeaveCount > 0
             ? Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 2.5,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(10),
@@ -496,7 +508,20 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
                 ),
               )
             : null,
-        onTap: () => _open(route: AppRoutes.leaveList),
+        children: [
+          _SubTile(
+            title: 'Leave List',
+            isSelected:
+                currentRoute == AppRoutes.leaveList ||
+                currentRoute == AppRoutes.leaves,
+            onTap: () => _open(route: AppRoutes.leaveList),
+          ),
+          _SubTile(
+            title: 'OT Claims',
+            isSelected: currentRoute == AppRoutes.adminOtClaims,
+            onTap: () => _open(route: AppRoutes.adminOtClaims),
+          ),
+        ],
       ),
       _ExpandableMenuCard(
         title: 'Admin',
@@ -542,10 +567,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         badgeTextColor: Color(0xFF059669),
       ),
       const SizedBox(height: 8),
-      ..._opSection(
-        currentRoute: currentRoute,
-        opItems: _opMenuCatalog,
-      ),
+      ..._opSection(currentRoute: currentRoute, opItems: _opMenuCatalog),
       if (AuthSession.campActivated)
         _MenuCard(
           title: 'Camp Management',
@@ -565,15 +587,15 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         isSelected: currentRoute == AppRoutes.holidayCalendar,
         onTap: () => _open(route: AppRoutes.holidayCalendar),
       ),
-      _MenuCard(
-        title: 'Digital Leads',
-        subtitle: 'Lead tracking',
-        icon: Icons.filter_alt_outlined,
-        iconBg: PortalColors.brandTint,
-        iconColor: PortalColors.brand,
-        isSelected: currentRoute == AppRoutes.digitalLeads,
-        onTap: () => _open(route: AppRoutes.digitalLeads),
-      ),
+      // _MenuCard(
+      //   title: 'Digital Leads',
+      //   subtitle: 'Lead tracking',
+      //   icon: Icons.filter_alt_outlined,
+      //   iconBg: PortalColors.brandTint,
+      //   iconColor: PortalColors.brand,
+      //   isSelected: currentRoute == AppRoutes.digitalLeads,
+      //   onTap: () => _open(route: AppRoutes.digitalLeads),
+      // ),
       _ExpandableMenuCard(
         title: 'Event',
         subtitle: 'Company & personal',
@@ -603,6 +625,15 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         iconColor: PortalColors.brand,
         isSelected: currentRoute == AppRoutes.locationManagement,
         onTap: () => _open(route: AppRoutes.locationManagement),
+      ),
+      _MenuCard(
+        title: 'Visit Data',
+        subtitle: 'Visits & calls summary',
+        icon: Icons.analytics_outlined,
+        iconBg: const Color(0xFFE8F1FF),
+        iconColor: const Color(0xFF2563EB),
+        isSelected: currentRoute == AppRoutes.adminVisitData,
+        onTap: () => _open(route: AppRoutes.adminVisitData),
       ),
       _MenuCard(
         title: 'Logout',
@@ -687,7 +718,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         icon: Icons.person_outline_rounded,
         iconBg: PortalColors.brandTint,
         iconColor: PortalColors.brand,
-        isSelected: (isHomeActive && homeTab == 3) ||
+        isSelected:
+            (isHomeActive && homeTab == 3) ||
             currentRoute == AppRoutes.profile ||
             currentRoute == AppRoutes.profileHub,
         onTap: () => _openHomeTab(3),
@@ -782,7 +814,13 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     required String currentRoute,
     required bool isHomeActive,
   }) {
-    final need = currentRoute == AppRoutes.workRoster ||
+    final need =
+        currentRoute == AppRoutes.attendanceSummary ||
+        currentRoute == AppRoutes.attendanceRecords ||
+        currentRoute == AppRoutes.todayAttendance ||
+        currentRoute == AppRoutes.absentToday ||
+        currentRoute == AppRoutes.lateToday ||
+        currentRoute == AppRoutes.workRoster ||
         (isHomeActive && EmployeeHomeShell.tabIndex.value == 1);
 
     if (!need) {
@@ -816,10 +854,13 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final drawerWidth =
-        (MediaQuery.sizeOf(context).width * 0.72).clamp(260.0, 285.0);
+    final drawerWidth = (MediaQuery.sizeOf(context).width * 0.72).clamp(
+      260.0,
+      285.0,
+    );
     final currentRoute = ModalRoute.of(context)?.settings.name ?? '';
-    final isHomeActive = currentRoute == AppRoutes.home ||
+    final isHomeActive =
+        currentRoute == AppRoutes.home ||
         currentRoute == AppRoutes.adminDashboard ||
         currentRoute == '/' ||
         currentRoute.isEmpty;
@@ -837,7 +878,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         ? employee!.firstName!.trim()
         : (name.isEmpty ? 'Sanjay' : name.split(RegExp(r'\s+')).first);
 
-    final initials = (employee != null &&
+    final initials =
+        (employee != null &&
             employee.initials.isNotEmpty &&
             employee.initials != '?')
         ? employee.initials
@@ -846,8 +888,8 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
     final designation = (employee?.designation.trim().isNotEmpty ?? false)
         ? employee!.designation.trim()
         : ((employee?.role.trim().isNotEmpty ?? false)
-            ? employee!.role.trim()
-            : 'Developer');
+              ? employee!.role.trim()
+              : 'Developer');
 
     const radius = BorderRadius.only(
       topRight: Radius.circular(28),
@@ -924,10 +966,7 @@ class _Header extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF1E1848),
-            Color(0xFF161234),
-          ],
+          colors: [Color(0xFF1E1848), Color(0xFF161234)],
         ),
       ),
       child: Row(
@@ -1019,14 +1058,14 @@ class _Header extends StatelessWidget {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1.5),
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
                       decoration: BoxDecoration(
-                        color:
-                            const Color(0xFF064E3B).withValues(alpha: 0.65),
+                        color: const Color(0xFF064E3B).withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(5),
                         border: Border.all(
-                          color: const Color(0xFF10B981)
-                              .withValues(alpha: 0.6),
+                          color: const Color(0xFF10B981).withValues(alpha: 0.6),
                           width: 0.7,
                         ),
                       ),
@@ -1057,11 +1096,7 @@ class _Header extends StatelessWidget {
               child: const SizedBox(
                 width: 30,
                 height: 30,
-                child: Icon(
-                  Icons.close_rounded,
-                  color: Colors.white,
-                  size: 16,
-                ),
+                child: Icon(Icons.close_rounded, color: Colors.white, size: 16),
               ),
             ),
           ),
@@ -1130,7 +1165,6 @@ class _MenuCard extends StatelessWidget {
     required this.iconColor,
     required this.onTap,
     this.isSelected = false,
-    this.badge,
   });
 
   final String title;
@@ -1140,7 +1174,6 @@ class _MenuCard extends StatelessWidget {
   final Color iconColor;
   final VoidCallback onTap;
   final bool isSelected;
-  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -1215,10 +1248,6 @@ class _MenuCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (badge != null) ...[
-                    badge!,
-                    const SizedBox(width: 6),
-                  ],
                   Icon(
                     isSelected
                         ? Icons.check_circle_rounded
@@ -1270,9 +1299,7 @@ class _ExpandableMenuCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(15),
           border: Border.all(
-            color: expanded
-                ? const Color(0xFFE2E8F0)
-                : const Color(0xFFF1F5F9),
+            color: expanded ? const Color(0xFFE2E8F0) : const Color(0xFFF1F5F9),
             width: 1,
           ),
           boxShadow: [
@@ -1299,8 +1326,10 @@ class _ExpandableMenuCard extends StatelessWidget {
                 splashColor: PortalColors.brand.withValues(alpha: 0.12),
                 highlightColor: PortalColors.brand.withValues(alpha: 0.06),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -1338,10 +1367,7 @@ class _ExpandableMenuCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (badge != null) ...[
-                        badge!,
-                        const SizedBox(width: 6),
-                      ],
+                      if (badge != null) ...[badge!, const SizedBox(width: 6)],
                       Icon(
                         expanded
                             ? Icons.keyboard_arrow_up_rounded
@@ -1403,8 +1429,10 @@ class _SubTile extends StatelessWidget {
             splashColor: PortalColors.brand.withValues(alpha: 0.16),
             highlightColor: PortalColors.brand.withValues(alpha: 0.08),
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8.5),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8.5,
+              ),
               child: Row(
                 children: [
                   Container(
@@ -1423,8 +1451,9 @@ class _SubTile extends StatelessWidget {
                       title,
                       style: portalText(
                         fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
                         color: isSelected
                             ? PortalColors.brand
                             : const Color(0xFF334155),

@@ -41,6 +41,8 @@ class VisitModel {
     required this.addressLink,
     required this.status,
     required this.remarks,
+    this.visited = '',
+    this.followedDate,
     this.employeeLocation,
     this.createdAt,
     this.updatedAt,
@@ -55,6 +57,8 @@ class VisitModel {
   final String addressLink;
   final String status;
   final String remarks;
+  final String visited;
+  final DateTime? followedDate;
   final VisitEmployeeLocationModel? employeeLocation;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -71,6 +75,12 @@ class VisitModel {
       addressLink: json['addressLink'] as String? ?? '',
       status: json['status'] as String? ?? '',
       remarks: json['remarks'] as String? ?? '',
+      visited: _parseVisited(
+        json['visited'] ?? json['visitType'] ?? json['visitedType'],
+      ),
+      followedDate: _parseFollowedDate(
+        json['followedDate'] ?? json['followUpDate'] ?? json['followDate'],
+      ),
       employeeLocation: loc is Map<String, dynamic>
           ? VisitEmployeeLocationModel.fromJson(loc)
           : null,
@@ -112,6 +122,8 @@ class AddVisitRequestModel {
     required this.employeeLocation,
     required this.remarks,
     required this.status,
+    required this.visited,
+    this.followedDate,
   });
 
   final String centerName;
@@ -123,6 +135,8 @@ class AddVisitRequestModel {
   final VisitEmployeeLocationModel employeeLocation;
   final String remarks;
   final String status;
+  final String visited;
+  final DateTime? followedDate;
 
   Map<String, dynamic> toJson() => {
     'centerName': centerName,
@@ -134,6 +148,8 @@ class AddVisitRequestModel {
     'employeeLocation': employeeLocation.toJson(),
     'remarks': remarks,
     'status': status,
+    'visited': visited,
+    if (followedDate != null) 'followedDate': _dateOnly(followedDate!),
   };
 }
 
@@ -162,8 +178,53 @@ class AddVisitResponseModel {
 }
 
 DateTime? _parseDate(dynamic value) {
+  if (value is DateTime) return value;
   if (value is! String || value.isEmpty) return null;
   return DateTime.tryParse(value);
+}
+
+DateTime? _parseFollowedDate(dynamic value) {
+  final parsed = _parseDate(value);
+  if (parsed != null) return parsed;
+  if (value is! String) return null;
+  final parts = value.trim().split(RegExp(r'[/-]'));
+  if (parts.length != 3) return null;
+  final day = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final year = int.tryParse(parts[2]);
+  if (day == null || month == null || year == null || year < 100) return null;
+  return DateTime(year, month, day);
+}
+
+String _parseVisited(dynamic value) {
+  if (value == null) return '';
+  final raw = value.toString().trim();
+  if (raw.isEmpty) return '';
+  switch (raw) {
+    case '1':
+      return '1 - First Visit';
+    case '2':
+      return '2 - Second Visit';
+    case '3':
+      return '3 - Third Visit';
+    case '4':
+      return '4 - Fourth Visit';
+    case '5':
+    case '5+':
+      return '5+ - Multiple Visits';
+    default:
+      if (raw == '5 - Follow-up Visit' || raw == 'Multiple Visits') {
+        return '5+ - Multiple Visits';
+      }
+      return raw;
+  }
+}
+
+String _dateOnly(DateTime date) {
+  final y = date.year.toString().padLeft(4, '0');
+  final m = date.month.toString().padLeft(2, '0');
+  final d = date.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
 }
 
 double _asDouble(dynamic value) {

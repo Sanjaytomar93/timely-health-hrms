@@ -9,6 +9,7 @@ import 'package:timelay_health/features/attendance/presentation/bloc/shift_state
 import 'package:timelay_health/features/attendance/presentation/models/shift_ui_model.dart';
 import 'package:timelay_health/features/attendance/presentation/widgets/shift_schedule_section.dart';
 import 'package:timelay_health/features/attendance/presentation/widgets/shift_stats_row.dart';
+import 'package:timelay_health/features/attendance/presentation/widgets/upcoming_shift_roster_section.dart';
 
 class MyShiftTab extends StatelessWidget {
   const MyShiftTab({super.key});
@@ -33,9 +34,8 @@ class _MyShiftView extends StatelessWidget {
         final error = state is ShiftFailureState ? state.message : null;
         final shift = state.shift;
         final stats = state.stats;
-        final headerDate = state.headerDate.isEmpty
-            ? ShiftUiMapper.headerDateLabel(DateTime.now())
-            : state.headerDate;
+        final roster = state.roster;
+        final headerDate = ShiftUiMapper.headerDateLabel(DateTime.now());
 
         if (loading && shift == null) {
           return const AttendanceSubTabShimmer();
@@ -78,6 +78,10 @@ class _MyShiftView extends StatelessWidget {
                     shifts: shift == null ? const [] : [shift],
                   ),
                 ),
+              if (shift != null)
+                SliverToBoxAdapter(
+                  child: UpcomingShiftRosterSection(roster: roster),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),
@@ -95,7 +99,7 @@ class _ShiftHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: const EdgeInsets.fromLTRB(22, 16, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

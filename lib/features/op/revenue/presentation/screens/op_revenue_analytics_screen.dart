@@ -60,7 +60,6 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   int _auditRowsCacheToken = -1;
   List<OpAuditTableRowUi>? _auditRowsCache;
   final ScrollController _pageScroll = ScrollController();
-  final ScrollController _filterScroll = ScrollController();
   late final List<GlobalKey> _periodChipKeys =
       List.generate(_periods.length, (_) => GlobalKey());
 
@@ -101,7 +100,6 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   @override
   void dispose() {
     _pageScroll.dispose();
-    _filterScroll.dispose();
     super.dispose();
   }
 
@@ -356,13 +354,15 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
     }
     final tp = _effectiveTotalPharmacy;
     final cp = _apiResponse!.categoryBreakdown.pharmacy;
-    final cpOnline = cp.online + cp.card;
-    final tpOnline = tp.online + tp.card;
+    final wCash = revenueWDiff(tp.cash, cp.cash);
+    final wOnline = revenueWDiff(tp.online, cp.online);
+    final wFf = revenueWDiff(tp.footFall, cp.footFall);
     return OpRevenueDepartmentData(
-      cash: tp.cash - cp.cash,
-      online: tpOnline - cpOnline,
-      total: tp.total - (cp.cash + cpOnline),
-      footFall: tp.footFall - cp.footFall,
+      cash: wCash,
+      online: wOnline,
+      total: wCash + wOnline,
+      footFall: wFf,
+      due: 0,
     );
   }
 
@@ -378,12 +378,8 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   num get _effectiveGrandOnline {
     if (_apiResponse == null) return 0;
     final cb = _apiResponse!.categoryBreakdown;
-    final baseOnline = cb.clinic.online +
-        cb.clinic.card +
-        cb.lab.online +
-        cb.lab.card +
-        cb.pharmacy.online +
-        cb.pharmacy.card;
+    final baseOnline =
+        cb.clinic.online + cb.lab.online + cb.pharmacy.online;
     return baseOnline +
         (_isEffectiveRetailZero ? 0 : _effectiveWPharmacy.online);
   }
@@ -697,7 +693,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       footfall: cb.clinic.footFall,
       footfallTarget: tg.clinicFootfall,
       cash: cb.clinic.cash,
-      online: cb.clinic.online + cb.clinic.card,
+      online: cb.clinic.online,
       due: cb.clinic.due,
       onlineColor: const Color(0xFF2563EB),
       dueColor: const Color(0xFFEF4444),
@@ -713,7 +709,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       footfall: cb.lab.footFall,
       footfallTarget: tg.labFootfall,
       cash: cb.lab.cash,
-      online: cb.lab.online + cb.lab.card,
+      online: cb.lab.online,
       due: cb.lab.due,
       onlineColor: const Color(0xFF9333EA),
     );
@@ -728,7 +724,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       footfall: cb.pharmacy.footFall,
       footfallTarget: tg.cpFootfall,
       cash: cb.pharmacy.cash,
-      online: cb.pharmacy.online + cb.pharmacy.card,
+      online: cb.pharmacy.online,
       due: cb.pharmacy.due,
       onlineColor: const Color(0xFF10B981),
     );
@@ -744,7 +740,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       footfall: tp.footFall,
       footfallTarget: tg.tpFootfall,
       cash: tp.cash,
-      online: tp.online + tp.card,
+      online: tp.online,
       due: tp.due,
       onlineColor: const Color(0xFFF59E0B),
     );
@@ -845,57 +841,69 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         sumGrandFf = 0;
     num sumBankCredit = 0;
     num sumCashReceived = 0;
+    int cashMatched = 0, cashMismatched = 0;
+    num bankLessAmt = 0;
 
     for (final r in _apiResponse!.rows) {
       final cb = r.categoryBreakdown;
-      final cOnline = cb.clinic.online + cb.clinic.card;
-      final lOnline = cb.lab.online + cb.lab.card;
-      final pOnline = cb.pharmacy.online + cb.pharmacy.card;
+      final cOnline = cb.clinic.online;
+      final lOnline = cb.lab.online;
+      final pOnline = cb.pharmacy.online;
+      final cTotal = cb.clinic.cash + cOnline + cb.clinic.due;
+      final lTotal = cb.lab.cash + lOnline + cb.lab.due;
+      final pTotal = cb.pharmacy.cash + pOnline + cb.pharmacy.due;
 
       final tp = _effectiveRowRetail(r);
-      final tpOnline = tp.online + tp.card;
-      final tpTotal = tp.cash + tpOnline;
+      final tpOnline = tp.online;
       final tpCash = tp.cash;
       final tpFf = tp.footFall;
+      final tpTotal = tpCash + tpOnline;
 
       final savedTp = r.retailPharmacy;
-      final savedTpOnline = savedTp.online + savedTp.card;
       final hasUnsavedRetail = tpCash != savedTp.cash ||
-          tpOnline != savedTpOnline ||
+          tpOnline != savedTp.online ||
           tpFf != savedTp.footFall;
 
-      final isRetailZero = tpCash == 0 && tpOnline == 0 && tpTotal == 0 && tpFf == 0;
+      final isRetailZero = tpCash == 0 && tpOnline == 0 && tpFf == 0;
 
-      // W Pharmacy = Total Pharmacy - Clinic Pharmacy
-      final num wCash = isRetailZero ? 0 : (tpCash - cb.pharmacy.cash);
-      final num wOnline = isRetailZero ? 0 : (tpOnline - pOnline);
+      final num wCash =
+          isRetailZero ? 0 : revenueWDiff(tpCash, cb.pharmacy.cash);
+      final num wOnline =
+          isRetailZero ? 0 : revenueWDiff(tpOnline, pOnline);
       const num wDue = 0;
-      final num wTotal = isRetailZero ? 0 : (tpTotal - (cb.pharmacy.cash + pOnline));
-      final num wFf = isRetailZero ? 0 : (tpFf - cb.pharmacy.footFall);
+      final num wTotal = wCash + wOnline;
+      final num wFf =
+          isRetailZero ? 0 : revenueWDiff(tpFf, cb.pharmacy.footFall);
 
-      // Grand Total for this row (matching React renderTableRow)
-      final num gCash = cb.clinic.cash + cb.lab.cash + cb.pharmacy.cash + (isRetailZero ? 0 : wCash);
-      final num gOnline = cOnline + lOnline + pOnline + (isRetailZero ? 0 : wOnline);
+      final num gCash = cb.clinic.cash +
+          cb.lab.cash +
+          cb.pharmacy.cash +
+          (isRetailZero ? 0 : wCash);
+      final num gOnline =
+          cOnline + lOnline + pOnline + (isRetailZero ? 0 : wOnline);
       final num gDue = cb.clinic.due + cb.lab.due + cb.pharmacy.due;
       final num gTotal = gCash + gOnline + gDue;
-      final num gFf = cb.clinic.footFall + cb.lab.footFall + cb.pharmacy.footFall + (isRetailZero ? 0 : wFf);
+      final num gFf = cb.clinic.footFall +
+          cb.lab.footFall +
+          cb.pharmacy.footFall +
+          (isRetailZero ? 0 : wFf);
 
       sumClinicCash += cb.clinic.cash;
       sumClinicOnline += cOnline;
       sumClinicDue += cb.clinic.due;
-      sumClinicTotal += cb.clinic.total;
+      sumClinicTotal += cTotal;
       sumClinicFf += cb.clinic.footFall;
 
       sumLabCash += cb.lab.cash;
       sumLabOnline += lOnline;
       sumLabDue += cb.lab.due;
-      sumLabTotal += cb.lab.total;
+      sumLabTotal += lTotal;
       sumLabFf += cb.lab.footFall;
 
       sumCpCash += cb.pharmacy.cash;
       sumCpOnline += pOnline;
       sumCpDue += cb.pharmacy.due;
-      sumCpTotal += cb.pharmacy.total;
+      sumCpTotal += pTotal;
       sumCpFf += cb.pharmacy.footFall;
 
       sumWpCash += wCash;
@@ -929,12 +937,18 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       final String cashRcvdStr;
       final String cashDwStr;
       final String cashStatusStr;
-      if (cRcvd != null) {
+      if (cRcvd != null && cRcvd > 0) {
         cashRcvdStr = '₹${_formatInt(cRcvd)}';
         final diff = cRcvd - gCash;
         final diffAbs = diff.abs();
         cashDwStr = diffAbs < 0.5 ? '0' : _formatInt(diffAbs);
-        cashStatusStr = diffAbs < 0.5 ? 'MATCHED' : (diff > 0 ? 'RCVD MORE' : 'RCVD LESS');
+        cashStatusStr =
+            diffAbs < 0.5 ? 'MATCHED' : (diff > 0 ? 'RCVD MORE' : 'RCVD LESS');
+        if (diffAbs < 0.5) {
+          cashMatched += 1;
+        } else {
+          cashMismatched += 1;
+        }
       } else {
         cashRcvdStr = '-';
         cashDwStr = '-';
@@ -961,6 +975,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         bankStatusStr = diffAbs < 0.5
             ? 'MATCHED'
             : (diff > 0 ? 'CREDIT MORE' : 'CREDIT LESS');
+        if (diff < -0.5) bankLessAmt += diffAbs;
       } else {
         bankCredStr = '-';
         creditedDwStr = '-';
@@ -980,17 +995,17 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
           clinicCash: _formatInt(cb.clinic.cash),
           clinicOnline: _formatInt(cOnline),
           clinicDue: _formatInt(cb.clinic.due),
-          clinicTotal: _formatInt(cb.clinic.total),
+          clinicTotal: _formatInt(cTotal),
           clinicFootfall: _formatInt(cb.clinic.footFall),
           labCash: _formatInt(cb.lab.cash),
           labOnline: _formatInt(lOnline),
           labDue: _formatInt(cb.lab.due),
-          labTotal: _formatInt(cb.lab.total),
+          labTotal: _formatInt(lTotal),
           labFootfall: _formatInt(cb.lab.footFall),
           clinicPharmCash: _formatInt(cb.pharmacy.cash),
           clinicPharmOnline: _formatInt(pOnline),
           clinicPharmDue: _formatInt(cb.pharmacy.due),
-          clinicPharmTotal: _formatInt(cb.pharmacy.total),
+          clinicPharmTotal: _formatInt(pTotal),
           clinicPharmFootfall: _formatInt(cb.pharmacy.footFall),
           ivPharmCash: _formatInt(wCash),
           ivPharmOnline: _formatInt(wOnline),
@@ -1024,7 +1039,6 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
       );
     }
 
-    // Summary Row (matching React tableTotal)
     final effectiveBankCredit = sumBankCredit > 0
         ? sumBankCredit
         : (_bankCredit ?? _apiResponse!.bankCredit ?? 0);
@@ -1032,29 +1046,26 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         ? sumCashReceived
         : (_enteredCash ?? _apiResponse!.cashReceived ?? 0);
 
-    final cashDwVal = effectiveCashReceived - sumGrandCash;
-    final cashDwAbs = cashDwVal.abs();
+    final bankDwVal = effectiveBankCredit - sumGrandOnline;
+    final bankDwAbs = bankDwVal.abs();
     final String sumCashRcvdStr = effectiveCashReceived > 0
         ? '₹${_formatNumberWithCommas(effectiveCashReceived)}'
         : '-';
-    final String sumCashDwStr = effectiveCashReceived > 0
-        ? (cashDwAbs < 0.005 ? '0' : _formatNumberWithCommas(cashDwAbs))
-        : '-';
-    final String sumCashStatusStr = effectiveCashReceived > 0
-        ? (cashDwAbs < 0.005 ? 'MATCHED' : (cashDwVal > 0 ? 'RCVD MORE' : 'RCVD LESS'))
-        : '-';
-
-    final bankDwVal = effectiveBankCredit - sumGrandOnline;
-    final bankDwAbs = bankDwVal.abs();
+    const String sumCashDwStr = '';
+    final cashStatusCounted = cashMatched + cashMismatched;
+    final String sumCashStatusStr =
+        cashStatusCounted > 0 ? '$cashMismatched/$cashMatched' : '';
     final String sumBankCredStr = effectiveBankCredit > 0
         ? '₹${_formatNumberWithCommas(effectiveBankCredit)}'
         : '-';
-    final String sumBankDwStr = effectiveBankCredit > 0
-        ? (bankDwAbs < 0.005 ? '0' : _formatNumberWithCommas(bankDwAbs))
-        : '-';
-    final String sumBankStatusStr = effectiveBankCredit > 0
-        ? (bankDwAbs < 0.005 ? 'MATCHED' : (bankDwVal > 0 ? 'CREDIT MORE' : 'CREDIT LESS'))
-        : '-';
+    String sumBankDwStr = '-';
+    if (effectiveBankCredit > 0) {
+      final main = bankDwAbs < 0.5 ? '0' : _formatNumberWithCommas(bankDwAbs);
+      sumBankDwStr = bankLessAmt > 0
+          ? '$main\n${_formatNumberWithCommas(bankLessAmt.round())}'
+          : main;
+    }
+    const String sumBankStatusStr = '';
 
     rows.add(
       OpAuditTableRowUi(
@@ -1382,12 +1393,9 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                   ] else if (_isLoading) ...[
                     const OpRevenueShimmer(),
                   ] else ...[
-                    _buildPeriodFiltersRow(),
-                    const SizedBox(height: 10),
-                    _buildDateAndMonthRow(),
                     if (_errorMessage != null)
                       Container(
-                        margin: const EdgeInsets.only(top: 10),
+                        margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
@@ -1421,11 +1429,24 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                           ],
                         ),
                       ),
-                    const SizedBox(height: 14),
                     if (isGraph) ...[
+                      _buildPeriodFiltersRow(),
+                      const SizedBox(height: 10),
+                      _buildDateAndMonthRow(),
+                      const SizedBox(height: 14),
                       _buildGraphView(),
                     ] else ...[
-                      OpRevenueGrandTotalCard(data: _effectiveGrandTotal),
+                      OpRevenueGrandTotalCard(
+                        data: _effectiveGrandTotal,
+                        filterSection: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildPeriodFiltersRow(embeddedInHero: true),
+                            const SizedBox(height: 8),
+                            _buildDateAndMonthRow(embeddedInHero: true),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 16),
                       _buildDepartmentPerformanceSection(),
                       const SizedBox(height: 16),
@@ -1444,7 +1465,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   // ---------------------------------------------------------
   // 1. Top Tab Switcher ("Seg & Target" & "Show Graph / Hide Graph")
   // ---------------------------------------------------------
-  Widget _buildTopTabSwitcher() {
+  Widget _buildTopTabSwitcher({bool embeddedInHero = false}) {
     final isGraph = _currentTab == _AnalyticsTab.showGraph;
     final isSegTarget = _currentTab == _AnalyticsTab.segAndTarget;
 
@@ -1456,9 +1477,13 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
             icon: Icons.track_changes_rounded,
             isSelected: isSegTarget,
             activeColor: PortalColors.brand,
-            inactiveColor: const Color(0xFFF1F5F9),
+            inactiveColor: embeddedInHero
+                ? Colors.white.withValues(alpha: 0.10)
+                : const Color(0xFFF1F5F9),
             activeTextColor: Colors.white,
-            inactiveTextColor: const Color(0xFF64748B),
+            inactiveTextColor: embeddedInHero
+                ? const Color(0xFFE2E8F0)
+                : const Color(0xFF64748B),
             onTap: () {
               setState(() {
                 if (_currentTab == _AnalyticsTab.segAndTarget) {
@@ -1474,12 +1499,18 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
         Expanded(
           child: OpRevenueTabButton(
             title: isGraph ? 'Hide Graph' : 'Show Graph',
-            icon: isGraph ? Icons.visibility_off_outlined : Icons.bar_chart_rounded,
+            icon: isGraph
+                ? Icons.visibility_off_outlined
+                : Icons.bar_chart_rounded,
             isSelected: isGraph,
             activeColor: PortalColors.brand,
-            inactiveColor: const Color(0xFFEEF2FF),
+            inactiveColor: embeddedInHero
+                ? Colors.white.withValues(alpha: 0.10)
+                : const Color(0xFFEEF2FF),
             activeTextColor: Colors.white,
-            inactiveTextColor: const Color(0xFF6366F1),
+            inactiveTextColor: embeddedInHero
+                ? const Color(0xFFE2E8F0)
+                : const Color(0xFF6366F1),
             onTap: () {
               setState(() {
                 if (_currentTab == _AnalyticsTab.showGraph) {
@@ -1498,84 +1529,146 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
   // ---------------------------------------------------------
   // 2. Period Filter Pills (Exact OP Dashboard Size & Style)
   // ---------------------------------------------------------
-  Widget _buildPeriodFiltersRow() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final itemWidth = (constraints.maxWidth - (3 * 6)) / 4;
+  Widget _buildPeriodFiltersRow({bool embeddedInHero = false}) {
+    final selected = _selectedPeriod;
+    const gap = 6.0;
 
-        return SizedBox(
-          height: 32,
-          child: SingleChildScrollView(
-            controller: _filterScroll,
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                for (var i = 0; i < _periods.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  GestureDetector(
-                    key: _periodChipKeys[i],
-                    onTap: () => _onPeriodSelected(_periods[i]),
-                    child: Container(
-                      width: itemWidth,
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _periods[i] == _selectedPeriod
+    return SizedBox(
+      height: 30,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: [
+            for (var i = 0; i < _periods.length; i++) ...[
+              if (i > 0) const SizedBox(width: gap),
+              GestureDetector(
+                key: _periodChipKeys[i],
+                onTap: () => _onPeriodSelected(_periods[i]),
+                child: Container(
+                  height: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: embeddedInHero
+                        ? (_periods[i] == selected
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.08))
+                        : (_periods[i] == selected
                             ? const Color(0xFF26204A)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _periods[i] == _selectedPeriod
+                            : Colors.white),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: embeddedInHero
+                          ? (_periods[i] == selected
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.18))
+                          : (_periods[i] == selected
                               ? const Color(0xFF26204A)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          _periods[i],
-                          maxLines: 1,
-                          style: portalText(
-                            fontSize: 12,
-                            fontWeight: _periods[i] == _selectedPeriod
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: _periods[i] == _selectedPeriod
-                                ? Colors.white
-                                : const Color(0xFF475569),
-                          ),
-                        ),
-                      ),
+                              : const Color(0xFFE2E8F0)),
+                    ),
+                    boxShadow: embeddedInHero && _periods[i] == selected
+                        ? [
+                            BoxShadow(
+                              color: Colors.white.withValues(alpha: 0.25),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Text(
+                    _periods[i],
+                    maxLines: 1,
+                    softWrap: false,
+                    style: portalText(
+                      fontSize: 12,
+                      height: 1.1,
+                      fontWeight: _periods[i] == selected
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                      color: embeddedInHero
+                          ? (_periods[i] == selected
+                              ? const Color(0xFF26204A)
+                              : const Color(0xFFE2E8F0))
+                          : (_periods[i] == selected
+                              ? Colors.white
+                              : const Color(0xFF475569)),
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+                ),
+              ),
+            ],
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
     );
   }
 
   // ---------------------------------------------------------
   // 3. FROM [ Date ] TO [ Date ] & [ Month ] Bar (Image Exact UI)
   // ---------------------------------------------------------
-  Widget _buildDateAndMonthRow() {
+  Widget _buildDateAndMonthRow({bool embeddedInHero = false}) {
+    final shellBg = embeddedInHero
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.white;
+    final shellBorder = embeddedInHero
+        ? Colors.white.withValues(alpha: 0.18)
+        : const Color(0xFFE2E8F0);
+    final labelColor = embeddedInHero
+        ? const Color(0xFFC7C5DA)
+        : const Color(0xFF94A3B8);
+    final chipBg = embeddedInHero
+        ? Colors.white.withValues(alpha: 0.12)
+        : const Color(0xFFF8FAFC);
+    final chipBorder = embeddedInHero
+        ? Colors.white.withValues(alpha: 0.16)
+        : const Color(0xFFE2E8F0);
+    final valueColor = embeddedInHero
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF1E293B);
+    final iconColor = embeddedInHero
+        ? const Color(0xFFE2E8F0)
+        : const Color(0xFF64748B);
+
+    Widget dateChip(String value) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          decoration: BoxDecoration(
+            color: chipBg,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: chipBorder),
+          ),
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: portalText(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Row(
       children: [
-        // FROM [ 26/11/2026 ] TO [ 26/11/2026 ] Box
         Expanded(
           child: GestureDetector(
             onTap: _pickDateRange,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: shellBg,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                border: Border.all(color: shellBorder),
               ),
               child: Row(
                 children: [
@@ -1584,94 +1677,44 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                     style: portalText(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF94A3B8),
+                      color: labelColor,
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      alignment: Alignment.center,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          _formatDate(_fromDate),
-                          style: portalText(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF1E293B),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  dateChip(_formatDate(_fromDate)),
                   const SizedBox(width: 6),
                   Text(
                     'TO',
                     style: portalText(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF94A3B8),
+                      color: labelColor,
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      alignment: Alignment.center,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          _formatDate(_toDate),
-                          style: portalText(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF1E293B),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  dateChip(_formatDate(_toDate)),
                 ],
               ),
             ),
           ),
         ),
         const SizedBox(width: 8),
-
-        // [ 🗓️ Nov, 2026 ] Box
         GestureDetector(
           onTap: _pickMonthOnly,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: shellBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: shellBorder),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   Icons.calendar_month_outlined,
                   size: 15,
-                  color: Color(0xFF64748B),
+                  color: iconColor,
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -1679,7 +1722,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
                   style: portalText(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF1E293B),
+                    color: valueColor,
                   ),
                 ),
               ],
@@ -1753,7 +1796,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
 
     final current = _effectiveRowRetail(row);
     final nextCash = cash ?? current.cash;
-    final nextOnline = online ?? (current.online + current.card);
+    final nextOnline = online ?? current.online;
     final nextFf = footfall ?? current.footFall;
 
     setState(() {
@@ -1773,18 +1816,18 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
 
     final row = _apiResponse!.rows[idx];
     final tp = _effectiveRowRetail(row);
-    final tpOnline = tp.online + tp.card;
+    final tpOnline = tp.online;
     final tpTotal = tp.cash + tpOnline;
 
     final cb = row.categoryBreakdown;
-    final cOnline = cb.clinic.online + cb.clinic.card;
-    final lOnline = cb.lab.online + cb.lab.card;
-    final pOnline = cb.pharmacy.online + cb.pharmacy.card;
+    final cOnline = cb.clinic.online;
+    final lOnline = cb.lab.online;
+    final pOnline = cb.pharmacy.online;
 
-    final isRetailZero =
-        tp.cash == 0 && tpOnline == 0 && tpTotal == 0 && tp.footFall == 0;
-    final wCash = isRetailZero ? 0 : (tp.cash - cb.pharmacy.cash);
-    final wOnline = isRetailZero ? 0 : (tpOnline - pOnline);
+    final isRetailZero = tp.cash == 0 && tpOnline == 0 && tp.footFall == 0;
+    final wCash =
+        isRetailZero ? 0 : revenueWDiff(tp.cash, cb.pharmacy.cash);
+    final wOnline = isRetailZero ? 0 : revenueWDiff(tpOnline, pOnline);
     final gCash = cb.clinic.cash + cb.lab.cash + cb.pharmacy.cash + wCash;
     final gOnline = cOnline + lOnline + pOnline + wOnline;
     final gDue = cb.clinic.due + cb.lab.due + cb.pharmacy.due;
@@ -2013,78 +2056,31 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
     final tp = _effectiveTotalPharmacy;
     final tpTotal = tp.total;
     final tpCash = tp.cash;
-    final tpOnline = tp.online + tp.card;
+    final tpOnline = tp.online;
     final tpFootfall = tp.footFall;
     final tpTarget = tg.tpTarget;
     final tpProg = tpTarget > 0 ? (tpTotal / tpTarget).clamp(0.0, 1.0) : 0.0;
     final tpShortfall = tpTarget > 0 ? (tpTarget - tpTotal) : 0;
     final tpPercent = tpTarget > 0 ? (tpTotal / tpTarget * 100).round() : 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        RevenueRingGaugeCard(
-          totalRevenue: gt.totalRevenue,
-          targetRevenue: gt.revenueTarget,
-          shortfallLabel: gt.shortfallPercent == 'No target'
-              ? 'No target'
-              : (gt.shortfallPercent == 'MATCHED'
-                  ? 'Matched'
-                  : gt.shortfallPercent),
-          clinicProgress: cProg,
-          labProgress: lProg,
-          pharmProgress: cpProg,
-          totalPharmProgress: tpProg,
-          clinicPercent: '$cPercent%',
-          labPercent: '$lPercent%',
-          pharmPercent: '$cpPercent%',
-          totalPharmPercent: '$tpPercent%',
-        ),
-        const SizedBox(height: 16),
-
-        Row(
-          children: [
-            Text(
-              'Department Performance',
-              style: portalText(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 7,
-                vertical: 2.5,
-              ),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEEF2FF),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '4 units',
-                style: portalText(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF4F46E5),
-                ),
-              ),
-            ),
-            const Spacer(),
-            Text(
-              'Achieved vs Target',
-              style: portalText(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF94A3B8),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        RevenueGraphDeptCard(
+    return RevenueRingGaugeCard(
+      totalRevenue: gt.totalRevenue,
+      targetRevenue: gt.revenueTarget,
+      shortfallLabel: gt.shortfallPercent == 'No target'
+          ? 'No target'
+          : (gt.shortfallPercent == 'MATCHED'
+              ? 'Matched'
+              : gt.shortfallPercent),
+      clinicProgress: cProg,
+      labProgress: lProg,
+      pharmProgress: cpProg,
+      totalPharmProgress: tpProg,
+      clinicPercent: '$cPercent%',
+      labPercent: '$lPercent%',
+      pharmPercent: '$cpPercent%',
+      totalPharmPercent: '$tpPercent%',
+      depts: [
+        RevenueRingDeptInfo(
           name: 'CLINIC',
           amount: _formatK(cTotal),
           progress: cProg,
@@ -2095,11 +2091,11 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
               cTarget > 0 ? _formatShortfallK(cShortfall) : 'No target set',
           color: const Color(0xFF2563EB),
           cash: _formatK(cb?.clinic.cash ?? 0),
-          online: _formatK((cb?.clinic.online ?? 0) + (cb?.clinic.card ?? 0)),
+          online: _formatK(cb?.clinic.online ?? 0),
           footfall: (cb?.clinic.footFall ?? 0).toInt().toString(),
+          percent: '$cPercent%',
         ),
-        const SizedBox(height: 8),
-        RevenueGraphDeptCard(
+        RevenueRingDeptInfo(
           name: 'LAB',
           amount: _formatK(lTotal),
           progress: lProg,
@@ -2110,11 +2106,11 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
               lTarget > 0 ? _formatShortfallK(lShortfall) : 'No target set',
           color: const Color(0xFF9333EA),
           cash: _formatK(cb?.lab.cash ?? 0),
-          online: _formatK((cb?.lab.online ?? 0) + (cb?.lab.card ?? 0)),
+          online: _formatK(cb?.lab.online ?? 0),
           footfall: (cb?.lab.footFall ?? 0).toInt().toString(),
+          percent: '$lPercent%',
         ),
-        const SizedBox(height: 8),
-        RevenueGraphDeptCard(
+        RevenueRingDeptInfo(
           name: 'CLINIC PHARMACY',
           amount: _formatK(cpTotal),
           progress: cpProg,
@@ -2125,11 +2121,11 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
               cpTarget > 0 ? _formatShortfallK(cpShortfall) : 'No target set',
           color: const Color(0xFF10B981),
           cash: _formatK(cb?.pharmacy.cash ?? 0),
-          online: _formatK((cb?.pharmacy.online ?? 0) + (cb?.pharmacy.card ?? 0)),
+          online: _formatK(cb?.pharmacy.online ?? 0),
           footfall: (cb?.pharmacy.footFall ?? 0).toInt().toString(),
+          percent: '$cpPercent%',
         ),
-        const SizedBox(height: 8),
-        RevenueGraphDeptCard(
+        RevenueRingDeptInfo(
           name: 'TOTAL PHARMACY',
           amount: _formatK(tpTotal),
           progress: tpProg,
@@ -2142,6 +2138,7 @@ class _OpRevenueAnalyticsScreenState extends State<OpRevenueAnalyticsScreen> {
           cash: _formatK(tpCash),
           online: _formatK(tpOnline),
           footfall: tpFootfall.toInt().toString(),
+          percent: '$tpPercent%',
         ),
       ],
     );

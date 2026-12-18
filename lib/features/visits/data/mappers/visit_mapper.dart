@@ -15,6 +15,8 @@ class VisitMapper {
       addressLink: model.addressLink,
       status: model.status,
       remarks: model.remarks,
+      visited: model.visited,
+      followedDate: model.followedDate,
       employeeLocation: model.employeeLocation == null
           ? null
           : VisitEmployeeLocation(
@@ -44,6 +46,8 @@ class VisitMapper {
       ),
       remarks: params.remarks,
       status: params.status,
+      visited: params.visited,
+      followedDate: params.followedDate,
     );
   }
 
@@ -62,6 +66,8 @@ class VisitMapper {
       ),
       remarks: params.remarks,
       status: params.status,
+      visited: params.visited,
+      followedDate: params.followedDate,
     );
   }
 }

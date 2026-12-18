@@ -50,7 +50,11 @@ class AttendanceRecordUiModel {
   final double claimableOtHours;
   final double otAmount;
 
-  bool get hasClaimableOt => claimableOtHours > 0 && !otClaimed;
+  double get shownOtHours => otHours > 0 ? otHours : claimableOtHours;
+
+  bool get showsOtHours => shownOtHours > 0.75;
+
+  bool get hasClaimableOt => showsOtHours && claimableOtHours > 0 && !otClaimed;
   final double otMultiplier;
   final double assignedShiftHours;
   final double distanceMeters;
@@ -62,89 +66,109 @@ class AttendanceRecordUiModel {
 
 class AttendanceStatsUiModel extends Equatable {
   const AttendanceStatsUiModel({
-    required this.totalRecords,
-    required this.onsiteDays,
-    required this.checkedIn,
+    required this.totalWorkingDays,
     required this.fullDays,
+    required this.halfDays,
+    required this.singlePunch,
+    required this.absent,
+    required this.compOff,
     required this.otHours,
     required this.otHoursLabel,
-    required this.claimedOt,
+    required this.otDays,
   });
 
-  final int totalRecords;
-  final int onsiteDays;
-  final int checkedIn;
+  final int totalWorkingDays;
   final int fullDays;
+  final int halfDays;
+  final int singlePunch;
+  final int absent;
+  final int compOff;
   final double otHours;
   final String otHoursLabel;
-  final int claimedOt;
+  final int otDays;
 
   bool get hasOt => otHours > 0;
 
   static const empty = AttendanceStatsUiModel(
-    totalRecords: 0,
-    onsiteDays: 0,
-    checkedIn: 0,
+    totalWorkingDays: 0,
     fullDays: 0,
+    halfDays: 0,
+    singlePunch: 0,
+    absent: 0,
+    compOff: 0,
     otHours: 0,
-    otHoursLabel: '0',
-    claimedOt: 0,
+    otHoursLabel: '0h 0m',
+    otDays: 0,
   );
 
   @override
   List<Object?> get props => [
-    totalRecords,
-    onsiteDays,
-    checkedIn,
+    totalWorkingDays,
     fullDays,
+    halfDays,
+    singlePunch,
+    absent,
+    compOff,
     otHours,
     otHoursLabel,
-    claimedOt,
+    otDays,
   ];
 }
 
 class AttendanceFilter extends Equatable {
   const AttendanceFilter({
-    this.exactDate,
     this.fromDate,
     this.toDate,
+    this.month,
     this.status = AttendanceStatusFilter.all,
     this.location = AttendanceLocationFilter.all,
     this.otOnly = false,
   });
 
-  final DateTime? exactDate;
   final DateTime? fromDate;
   final DateTime? toDate;
+  final DateTime? month;
   final AttendanceStatusFilter status;
   final AttendanceLocationFilter location;
   final bool otOnly;
 
   static const empty = AttendanceFilter();
 
+  factory AttendanceFilter.currentMonth() {
+    final now = DateTime.now();
+    return AttendanceFilter(month: DateTime(now.year, now.month));
+  }
+
+  bool get isCurrentMonth {
+    final selected = month;
+    if (selected == null) return false;
+    final now = DateTime.now();
+    return selected.year == now.year && selected.month == now.month;
+  }
+
   bool get hasActiveFilters =>
-      exactDate != null ||
       fromDate != null ||
       toDate != null ||
+      (month != null && !isCurrentMonth) ||
       status != AttendanceStatusFilter.all ||
       location != AttendanceLocationFilter.all ||
       otOnly;
 
   AttendanceFilter copyWith({
-    DateTime? exactDate,
     DateTime? fromDate,
     DateTime? toDate,
+    DateTime? month,
     AttendanceStatusFilter? status,
     AttendanceLocationFilter? location,
     bool? otOnly,
-    bool clearExactDate = false,
     bool clearFromDate = false,
     bool clearToDate = false,
+    bool clearMonth = false,
   }) {
     return AttendanceFilter(
-      exactDate: clearExactDate ? null : (exactDate ?? this.exactDate),
       fromDate: clearFromDate ? null : (fromDate ?? this.fromDate),
       toDate: clearToDate ? null : (toDate ?? this.toDate),
+      month: clearMonth ? null : (month ?? this.month),
       status: status ?? this.status,
       location: location ?? this.location,
       otOnly: otOnly ?? this.otOnly,
@@ -153,9 +177,9 @@ class AttendanceFilter extends Equatable {
 
   @override
   List<Object?> get props => [
-    exactDate,
     fromDate,
     toDate,
+    month,
     status,
     location,
     otOnly,

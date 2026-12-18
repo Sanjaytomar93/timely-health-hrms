@@ -31,13 +31,9 @@ class OpWalkinEndpoints {
   static String book() => '$_base/appointment-slots/book';
 
   static String getBookingsByPhone(String phone) {
-    return Uri.parse('$_base/appointment-slots/getallbookings').replace(
-      queryParameters: {
-        'phone': phone,
-        'page': '1',
-        'limit': '1',
-      },
-    ).toString();
+    return Uri.parse('$_base/appointment-slots/getallbookings')
+        .replace(queryParameters: {'phone': phone, 'page': '1', 'limit': '1'})
+        .toString();
   }
 
   /// Relative invoice paths (`/uploads/...`) need host without `/api`.

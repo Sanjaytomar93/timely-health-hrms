@@ -9,7 +9,6 @@ import 'package:timelay_health/features/op/dashboard/presentation/theme/op_color
 import 'package:timelay_health/features/op/dashboard/presentation/widgets/op_dashboard_analytics.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/widgets/op_dashboard_sections.dart';
 import 'package:timelay_health/features/op/shared/widgets/op_shimmer.dart';
-import 'package:timelay_health/features/op/walkin/data/endpoints/op_walkin_endpoints.dart';
 
 class OpDashboardScreen extends StatefulWidget {
   const OpDashboardScreen({
@@ -38,7 +37,7 @@ class _OpDashboardScreenState extends State<OpDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _period = 'All';
+    _period = 'Today';
     _trendYear = OpDashboardMapper.currentTrendYear();
     _loadStats();
   }
@@ -58,11 +57,10 @@ class _OpDashboardScreenState extends State<OpDashboardScreen> {
     }
 
     try {
-      final range = OpWalkinDateRange.forPeriod(_period);
       final res = await _remote.fetchOpDashboardStats(
         trendYear: _trendYear,
-        apptFrom: range.$1,
-        apptTo: range.$2,
+        timeFilter: OpDashboardMapper.timeFilterParam(_period),
+        search: _search.text.trim().isEmpty ? null : _search.text.trim(),
       );
       if (!mounted) return;
       setState(() {

@@ -14,6 +14,7 @@ import 'package:timelay_health/features/profile/presentation/bloc/profile_state.
 import 'package:timelay_health/features/roster/presentation/bloc/week_off_cubit.dart';
 import 'package:timelay_health/features/roster/presentation/bloc/week_off_state.dart';
 import 'package:timelay_health/features/roster/presentation/models/week_off_ui_model.dart';
+import 'package:timelay_health/features/roster/presentation/models/work_schedule_ui_model.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/employee_bottom_nav.dart';
@@ -37,6 +38,7 @@ const _monthNames = [
 const _offGreen = Color(0xFF0F9D6B);
 const _offTint = Color(0xFFE8F8F1);
 const _offBorder = Color(0xFFBDEBD6);
+const _woOrange = Color(0xFFEA580C);
 const _violet = Color(0xFF7C3AED);
 const _violetTint = Color(0xFFF5F0FF);
 
@@ -113,6 +115,7 @@ class _WorkRosterViewState extends State<_WorkRosterView> {
                   final month = weekOffState.month;
                   final weekOff =
                       weekOffState.weekOff ?? WeekOffUiModel.loading;
+                  final work = weekOffState.work;
                   final loading =
                       weekOffState is WeekOffLoading ||
                       weekOffState is WeekOffInitial;
@@ -152,10 +155,18 @@ class _WorkRosterViewState extends State<_WorkRosterView> {
                             ],
                           ),
                         ),
+                        if (work.weeks.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _AssignedWorkTypesBar(
+                            month: month,
+                            weeks: work.weeks,
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         _CalendarCard(
                           month: month,
                           weekOff: weekOff,
+                          work: work,
                           loading: loading,
                           onPrev: () => weekOffCubit.shiftMonth(-1),
                           onNext: () => weekOffCubit.shiftMonth(1),
@@ -176,7 +187,7 @@ class _WorkRosterViewState extends State<_WorkRosterView> {
           ],
         ),
       ),
-    
+
       bottomNavigationBar: EmployeeBottomNav(
         currentIndex: 1,
         onTap: (i) => EmployeeHomeShell.goToTab(context, i),
@@ -869,10 +880,138 @@ class _CardFooter extends StatelessWidget {
   }
 }
 
+class _AssignedWorkTypesBar extends StatelessWidget {
+  const _AssignedWorkTypesBar({required this.month, required this.weeks});
+
+  final DateTime month;
+  final List<WorkWeekUi> weeks;
+
+  @override
+  Widget build(BuildContext context) {
+    final shortMonth = _monthNames[month.month - 1].substring(0, 3);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F6FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE0E7FF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.grid_view_rounded,
+                size: 15,
+                color: Color(0xFF4F46E5),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Assigned Work Types ($shortMonth ${month.year})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF312E81),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 6.0;
+              final chipWidth = (constraints.maxWidth - (gap * 2)) / 3;
+              return SizedBox(
+                height: 32,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: weeks.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: gap),
+                  itemBuilder: (_, i) => SizedBox(
+                    width: chipWidth,
+                    child: _WorkTypeChip(item: weeks[i]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkTypeChip extends StatelessWidget {
+  const _WorkTypeChip({required this.item});
+
+  final WorkWeekUi item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFFC7D2FE)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'W${item.week}',
+            style: portalText(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF2FF),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              item.work.code,
+              style: portalText(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF4338CA),
+              ),
+            ),
+          ),
+          if (item.work.name.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                item.work.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: portalText(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF312E81),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _CalendarCard extends StatelessWidget {
   const _CalendarCard({
     required this.month,
     required this.weekOff,
+    required this.work,
     required this.loading,
     required this.onPrev,
     required this.onNext,
@@ -880,6 +1019,7 @@ class _CalendarCard extends StatelessWidget {
 
   final DateTime month;
   final WeekOffUiModel weekOff;
+  final WorkScheduleUiModel work;
   final bool loading;
   final VoidCallback onPrev;
   final VoidCallback onNext;
@@ -992,10 +1132,7 @@ class _CalendarCard extends StatelessWidget {
           ),
           Row(
             children: [
-              _LegendDot(
-                color: _offGreen,
-                label: 'Week Off (${weekOff.count})',
-              ),
+              _LegendDot(color: _woOrange, label: 'W/O (${weekOff.count})'),
               const SizedBox(width: 14),
               const _LegendDot(color: Color(0xFFD9D7E3), label: 'Working'),
               const SizedBox(width: 14),
@@ -1034,6 +1171,7 @@ class _CalendarCard extends StatelessWidget {
               key: ValueKey(month),
               month: month,
               weekOff: weekOff,
+              work: work,
             ),
           ),
         ],
@@ -1108,10 +1246,16 @@ class _LegendDot extends StatelessWidget {
 }
 
 class _MonthGrid extends StatelessWidget {
-  const _MonthGrid({super.key, required this.month, required this.weekOff});
+  const _MonthGrid({
+    super.key,
+    required this.month,
+    required this.weekOff,
+    required this.work,
+  });
 
   final DateTime month;
   final WeekOffUiModel weekOff;
+  final WorkScheduleUiModel work;
 
   @override
   Widget build(BuildContext context) {
@@ -1136,14 +1280,15 @@ class _MonthGrid extends StatelessWidget {
                           final day = r * 7 + c - leading + 1;
                           if (day < 1 || day > daysInMonth) {
                             return const AspectRatio(
-                              aspectRatio: 0.82,
+                              aspectRatio: 0.64,
                               child: SizedBox.shrink(),
                             );
                           }
                           final date = DateTime(month.year, month.month, day);
                           return _DayCell(
-                            day: day,
+                            date: date,
                             isOff: weekOff.isOff(date),
+                            work: work.on(day),
                             isToday:
                                 date.year == now.year &&
                                 date.month == now.month &&
@@ -1164,43 +1309,85 @@ class _MonthGrid extends StatelessWidget {
 
 class _DayCell extends StatelessWidget {
   const _DayCell({
-    required this.day,
+    required this.date,
     required this.isOff,
+    required this.work,
     required this.isToday,
     required this.isSunday,
   });
 
-  final int day;
+  final DateTime date;
   final bool isOff;
+  final WorkDayUi? work;
   final bool isToday;
   final bool isSunday;
+
+  int get day => date.day;
+
+  String get _popupMessage {
+    final week = ((day - 1) ~/ 7) + 1;
+    final weekNo = week > 5 ? 5 : week;
+    final dateLabel =
+        '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${day.toString().padLeft(2, '0')}';
+    if (isOff) return '$dateLabel (W$weekNo): W/O';
+    final assigned = work;
+    if (assigned != null) {
+      final name = assigned.name.isEmpty ? assigned.code : assigned.name;
+      return '$dateLabel (W$weekNo): ${assigned.code} — $name';
+    }
+    return '$dateLabel (W$weekNo): -';
+  }
 
   @override
   Widget build(BuildContext context) {
     final Color bg;
     final Color border;
     final Color text;
-    if (isToday) {
+    if (isOff) {
+      bg = _woOrange;
+      border = isToday ? PortalColors.brand : _woOrange;
+      text = Colors.white;
+    } else if (isToday) {
       bg = PortalColors.brand;
       border = PortalColors.brand;
       text = Colors.white;
-    } else if (isOff) {
-      bg = _offTint;
-      border = _offBorder;
-      text = _offGreen;
     } else {
       bg = PortalColors.background;
       border = Colors.transparent;
       text = isSunday ? PortalColors.red : PortalColors.heading;
     }
 
+    final assigned = work;
+    final detailColor = isToday && !isOff
+        ? Colors.white
+        : PortalColors.secondaryText;
+
     return AspectRatio(
-      aspectRatio: 0.82,
-      child: Container(
+      aspectRatio: 0.64,
+      child: Tooltip(
+        message: _popupMessage,
+        triggerMode: TooltipTriggerMode.tap,
+        preferBelow: false,
+        waitDuration: Duration.zero,
+        showDuration: const Duration(seconds: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFF4B4B4B),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        textStyle: portalText(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: border),
+          border: Border.all(color: border, width: isToday ? 1.5 : 1),
           boxShadow: isToday
               ? [
                   BoxShadow(
@@ -1225,28 +1412,75 @@ class _DayCell extends StatelessWidget {
                 height: 1.1,
               ),
             ),
-            if (isOff) ...[
-              const SizedBox(height: 3),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: isToday ? Colors.white : _offGreen,
-                  borderRadius: BorderRadius.circular(4),
+            const SizedBox(height: 2),
+            if (isOff)
+              Text(
+                'W/O',
+                style: portalText(
+                  fontSize: 8,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                  letterSpacing: 0.2,
+                  height: 1.1,
                 ),
-                child: Text(
-                  'OFF',
-                  style: portalText(
-                    fontSize: 7,
-                    fontWeight: FontWeight.w800,
-                    color: isToday ? PortalColors.brand : Colors.white,
-                    letterSpacing: 0.3,
-                    height: 1.2,
-                  ),
+              )
+            else if (assigned != null)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: isToday
+                            ? Colors.white.withValues(alpha: 0.2)
+                            : _violet,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        assigned.code,
+                        style: portalText(
+                          fontSize: 8,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: 1,
+                        ),
+                      ),
+                    ),
+                    if (assigned.name.isNotEmpty) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        assigned.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 7.5,
+                          fontWeight: FontWeight.w700,
+                          color: isToday ? Colors.white : _violet,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              )
+            else
+              Text(
+                '-',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: isToday
+                      ? Colors.white.withValues(alpha: 0.85)
+                      : detailColor,
+                  height: 1,
                 ),
               ),
-            ],
           ],
         ),
+      ),
       ),
     );
   }

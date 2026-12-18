@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
-import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/appointments/data/datasources/op_slots_remote_datasource.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 import 'package:timelay_health/features/op/appointments/presentation/models/op_slots_ui.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/doctors/data/datasources/op_doctors_remote_datasource.dart';
@@ -430,7 +429,11 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
       child: Column(
         children: [
           // 1. Top Bar matching OP Dashboard with Screen-Specific Title
-          _AppointmentSlotsTopBar(onMenuTap: widget.onMenuTap),
+          OpTopBar(
+            title: 'Appointment Slots',
+            subtitle: 'Manage doctor appointment slots',
+            onMenuTap: widget.onMenuTap,
+          ),
 
           // 2. Main Scrollable View
           Expanded(
@@ -734,72 +737,6 @@ class _OpAppointmentSlotsScreenState extends State<OpAppointmentSlotsScreen> {
           },
           childCount: rowCount,
         ),
-      ),
-    );
-  }
-}
-
-// ===========================================================================
-// Top Bar matching OP Dashboard Header with Screen-Specific Title
-// ===========================================================================
-class _AppointmentSlotsTopBar extends StatelessWidget {
-  const _AppointmentSlotsTopBar({this.onMenuTap});
-
-  final VoidCallback? onMenuTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: onMenuTap ?? () => Navigator.of(context).maybePop(),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: OpColors.primaryTint,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              alignment: Alignment.center,
-              child: SvgPicture.asset(
-                'assets/icons/top_bar/ic_top_menu.svg',
-                width: 18,
-                height: 18,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Appointment Slots',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                  ),
-                ),
-                Text(
-                  'Manage doctor appointment slots',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.75),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const TopNotificationButton(),
-        ],
       ),
     );
   }

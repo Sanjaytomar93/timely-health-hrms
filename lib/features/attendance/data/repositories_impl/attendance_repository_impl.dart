@@ -19,8 +19,14 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   @override
   Future<MyAttendanceResult> getMyAttendance({
     required String employeeId,
+    int? month,
+    int? year,
   }) async {
-    final response = await _remote.getMyAttendance(employeeId: employeeId);
+    final response = await _remote.getMyAttendance(
+      employeeId: employeeId,
+      month: month,
+      year: year,
+    );
     return AttendanceMapper.toResult(response);
   }
 

@@ -144,15 +144,14 @@ class _AdminDashboardView extends StatelessWidget {
                               ),
                             ),
                             SoftSliver(
-                              child: AdminTotalStaffCard(
+                              child: AdminStaffAttendanceSummaryCard(
                                 totalStaff: ui.totalStaff,
-                                onTap: () =>
+                                present: ui.presentNow,
+                                absent: ui.absentNow,
+                                late: ui.lateNow,
+                                attendanceRate: ui.attendanceRate,
+                                onTotalTap: () =>
                                     _go(context, AppRoutes.employeeList),
-                              ),
-                            ),
-                            SoftSliver(
-                              child: AdminStatCardsGrid(
-                                metrics: ui.metrics,
                                 onPresentTap: () =>
                                     _go(context, AppRoutes.todayAttendance),
                                 onAbsentTap: () =>
@@ -336,95 +335,121 @@ class _FilterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(
         children: [
           Expanded(
-            child: InkWell(
+            child: _FilterChipButton(
               onTap: onPickMonth,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: PortalColors.border),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.calendar_today_outlined,
-                      size: 14,
-                      color: Color(0xFF2563EB),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        monthLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: portalText(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: PortalColors.heading,
-                        ),
-                      ),
-                    ),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: PortalColors.muted,
-                    ),
-                  ],
-                ),
-              ),
+              icon: Icons.calendar_month_rounded,
+              iconBg: const Color(0xFFEEF2FF),
+              iconColor: const Color(0xFF4F46E5),
+              label: 'Month',
+              value: monthLabel,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
-            child: InkWell(
+            child: _FilterChipButton(
               onTap: onPickLocation,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: PortalColors.border),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 15,
-                      color: Color(0xFF059669),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Locations',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: portalText(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: PortalColors.heading,
-                        ),
-                      ),
-                    ),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: PortalColors.muted,
-                    ),
-                  ],
-                ),
-              ),
+              icon: Icons.place_rounded,
+              iconBg: const Color(0xFFECFDF5),
+              iconColor: const Color(0xFF059669),
+              label: 'Location',
+              value: 'All sites',
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _FilterChipButton extends StatelessWidget {
+  const _FilterChipButton({
+    required this.onTap,
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+  });
+
+  final VoidCallback onTap;
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: radius,
+            border: Border.all(color: PortalColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 16, color: iconColor),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label.toUpperCase(),
+                        style: portalText(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          color: PortalColors.muted,
+                          letterSpacing: 0.6,
+                          height: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: portalText(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: PortalColors.heading,
+                          height: 1.15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: PortalColors.muted.withValues(alpha: 0.85),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
-import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/services/data/datasources/op_services_remote_datasource.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 import 'package:timelay_health/features/op/services/presentation/models/op_services_ui.dart';
 import 'package:timelay_health/features/op/services/presentation/utils/op_services_export.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
@@ -216,7 +215,11 @@ class _OpServicesScreenState extends State<OpServicesScreen> {
       color: OpColors.background,
       child: Column(
         children: [
-          _ServicesTopBar(onMenuTap: widget.onMenuTap),
+          OpTopBar(
+            title: 'Services',
+            subtitle: 'Manage clinic services',
+            onMenuTap: widget.onMenuTap,
+          ),
           Expanded(
             child: RefreshIndicator(
               color: OpColors.primary,
@@ -571,68 +574,6 @@ class _ServiceShimmerCard extends StatelessWidget {
               ShimmerBox(width: 32, height: 28, radius: 8),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ServicesTopBar extends StatelessWidget {
-  const _ServicesTopBar({this.onMenuTap});
-  final VoidCallback? onMenuTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: onMenuTap,
-            child: Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: OpColors.primaryTint,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: SvgPicture.asset(
-                'assets/icons/top_bar/ic_top_menu.svg',
-                width: 18,
-                height: 18,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Services',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                  ),
-                ),
-                Text(
-                  'Manage clinic services',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.75),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const TopNotificationButton(),
         ],
       ),
     );

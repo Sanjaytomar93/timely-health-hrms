@@ -25,7 +25,7 @@ class AttendanceCubit extends Cubit<AttendanceState> {
        _getMyShift =
            getMyShiftUseCase ?? GetMyShiftUseCase(AttendanceRepositoryImpl()),
        _claimOt = claimOtUseCase ?? ClaimOtUseCase(AttendanceRepositoryImpl()),
-       super(const AttendanceInitial());
+       super(AttendanceInitial());
 
   final GetMyAttendanceUseCase _getMyAttendance;
   final GetMyShiftUseCase _getMyShift;
@@ -38,7 +38,7 @@ class AttendanceCubit extends Cubit<AttendanceState> {
   int _visibleCount = pageSize;
   bool _loadingMore = false;
   AttendanceStatsUiModel _stats = AttendanceStatsUiModel.empty;
-  AttendanceFilter _filter = AttendanceFilter.empty;
+  AttendanceFilter _filter = AttendanceFilter.currentMonth();
   String _shiftLabel = '—';
   Set<String> _selectedOtIds = const {};
 
@@ -81,7 +81,12 @@ class AttendanceCubit extends Cubit<AttendanceState> {
     }
 
     try {
-      final result = await _getMyAttendance(employeeId);
+      final month = _filter.month;
+      final result = await _getMyAttendance(
+        employeeId,
+        month: month?.month,
+        year: month?.year,
+      );
       if (isClosed) return;
       _allRecords = AttendanceUiMapper.toUiList(
         result.records,
@@ -159,41 +164,39 @@ class AttendanceCubit extends Cubit<AttendanceState> {
     });
   }
 
-  void setExactDate(DateTime? date) {
-    _filter = date == null
-        ? _filter.copyWith(clearExactDate: true)
-        : _filter.copyWith(
-            exactDate: _dateOnly(date),
-            clearFromDate: true,
-            clearToDate: true,
-          );
-    _emitFiltered();
-  }
-
-  void setFromDate(DateTime? date) {
-    if (date == null) {
-      _filter = _filter.copyWith(clearFromDate: true);
+  void setDateRange(DateTime? start, DateTime? end) {
+    if (start == null || end == null) {
+      _filter = _filter.copyWith(clearFromDate: true, clearToDate: true);
     } else {
-      final from = _dateOnly(date);
-      final to = _filter.toDate;
-      _filter = to != null && from.isAfter(to)
-          ? _filter.copyWith(fromDate: to, toDate: from, clearExactDate: true)
-          : _filter.copyWith(fromDate: from, clearExactDate: true);
+      var from = _dateOnly(start);
+      var to = _dateOnly(end);
+      if (from.isAfter(to)) {
+        final swap = from;
+        from = to;
+        to = swap;
+      }
+      _filter = _filter.copyWith(fromDate: from, toDate: to);
     }
     _emitFiltered();
   }
 
-  void setToDate(DateTime? date) {
-    if (date == null) {
-      _filter = _filter.copyWith(clearToDate: true);
-    } else {
-      final to = _dateOnly(date);
-      final from = _filter.fromDate;
-      _filter = from != null && to.isBefore(from)
-          ? _filter.copyWith(fromDate: to, toDate: from, clearExactDate: true)
-          : _filter.copyWith(toDate: to, clearExactDate: true);
+  void setMonth(DateTime? month) {
+    final next = month == null ? null : DateTime(month.year, month.month);
+    final prev = _filter.month;
+    final same =
+        (prev == null && next == null) ||
+        (prev != null &&
+            next != null &&
+            prev.year == next.year &&
+            prev.month == next.month);
+    _filter = next == null
+        ? _filter.copyWith(clearMonth: true)
+        : _filter.copyWith(month: next);
+    if (same) {
+      _emitFiltered();
+      return;
     }
-    _emitFiltered();
+    load(keepExisting: true);
   }
 
   void setStatus(AttendanceStatusFilter status) {
@@ -207,7 +210,13 @@ class AttendanceCubit extends Cubit<AttendanceState> {
   }
 
   void clearFilters() {
-    _filter = AttendanceFilter.empty;
+    final prev = _filter.month;
+    _filter = AttendanceFilter.currentMonth();
+    final now = DateTime.now();
+    if (prev == null || prev.year != now.year || prev.month != now.month) {
+      load(keepExisting: true);
+      return;
+    }
     _emitFiltered();
   }
 
@@ -346,8 +355,10 @@ class AttendanceCubit extends Cubit<AttendanceState> {
   ) {
     return records.where((record) {
       final date = record.checkInDate;
-      if (filter.exactDate != null) {
-        if (date == null || !_isSameDay(date, filter.exactDate!)) {
+      if (filter.month != null) {
+        if (date == null ||
+            date.year != filter.month!.year ||
+            date.month != filter.month!.month) {
           return false;
         }
       }
@@ -382,9 +393,6 @@ class AttendanceCubit extends Cubit<AttendanceState> {
 
   DateTime _dateOnly(DateTime date) =>
       DateTime(date.year, date.month, date.day);
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 
   String _csv(String value) {
     final escaped = value.replaceAll('"', '""');

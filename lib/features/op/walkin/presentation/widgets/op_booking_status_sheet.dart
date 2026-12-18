@@ -4,10 +4,15 @@ import 'package:timelay_health/features/op/dashboard/presentation/theme/op_color
 import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 
+typedef BookingStatusUpdater =
+    Future<void> Function({required String bookingId, required String status});
+
 Future<OpWalkinPatientUi?> showOpBookingStatusSheet({
   required BuildContext context,
   required OpWalkinPatientUi patient,
   OpWalkinRemoteDataSource? dataSource,
+  bool useOnlineBookingStatuses = false,
+  BookingStatusUpdater? statusUpdater,
 }) {
   return showModalBottomSheet<OpWalkinPatientUi>(
     context: context,
@@ -17,6 +22,8 @@ Future<OpWalkinPatientUi?> showOpBookingStatusSheet({
     builder: (_) => _OpBookingStatusSheet(
       patient: patient,
       dataSource: dataSource ?? OpWalkinRemoteDataSource(),
+      useOnlineBookingStatuses: useOnlineBookingStatuses,
+      statusUpdater: statusUpdater,
     ),
   );
 }
@@ -37,17 +44,21 @@ class _OpBookingStatusSheet extends StatefulWidget {
   const _OpBookingStatusSheet({
     required this.patient,
     required this.dataSource,
+    required this.useOnlineBookingStatuses,
+    this.statusUpdater,
   });
 
   final OpWalkinPatientUi patient;
   final OpWalkinRemoteDataSource dataSource;
+  final bool useOnlineBookingStatuses;
+  final BookingStatusUpdater? statusUpdater;
 
   @override
   State<_OpBookingStatusSheet> createState() => _OpBookingStatusSheetState();
 }
 
 class _OpBookingStatusSheetState extends State<_OpBookingStatusSheet> {
-  static const List<_BookingStatusOption> _options = [
+  static const List<_BookingStatusOption> _walkinOptions = [
     _BookingStatusOption(
       value: 'pending',
       label: 'Pending',
@@ -75,7 +86,48 @@ class _OpBookingStatusSheetState extends State<_OpBookingStatusSheet> {
     ),
   ];
 
+  static const List<_BookingStatusOption> _onlineBookingOptions = [
+    _BookingStatusOption(
+      value: 'walkin',
+      label: 'Walkin',
+      color: Color(0xFFD97706),
+    ),
+    _BookingStatusOption(
+      value: 'waiting',
+      label: 'Waiting',
+      color: Color(0xFFEAB308),
+    ),
+    _BookingStatusOption(
+      value: 'show',
+      label: 'Show',
+      color: Color(0xFF10B981),
+    ),
+    _BookingStatusOption(
+      value: 'no show',
+      label: 'No Show',
+      color: Color(0xFFEF4444),
+    ),
+    _BookingStatusOption(
+      value: 'postpone',
+      label: 'Postpone',
+      color: Color(0xFFF59E0B),
+    ),
+    _BookingStatusOption(
+      value: 'reschedule',
+      label: 'Reschedule',
+      color: Color(0xFF2563EB),
+    ),
+    _BookingStatusOption(
+      value: 'cancelled',
+      label: 'Cancelled',
+      color: Color(0xFFDC2626),
+    ),
+  ];
+
   String? _savingValue;
+
+  List<_BookingStatusOption> get _options =>
+      widget.useOnlineBookingStatuses ? _onlineBookingOptions : _walkinOptions;
 
   String get _currentLower => widget.patient.status.trim().toLowerCase();
 
@@ -103,10 +155,9 @@ class _OpBookingStatusSheetState extends State<_OpBookingStatusSheet> {
 
     setState(() => _savingValue = option.value);
     try {
-      await widget.dataSource.updateBookingStatus(
-        bookingId: bookingId,
-        status: option.value,
-      );
+      final updateStatus =
+          widget.statusUpdater ?? widget.dataSource.updateBookingStatus;
+      await updateStatus(bookingId: bookingId, status: option.value);
       if (!mounted) return;
 
       final updatedBooking = Map<String, dynamic>.from(p.bookingData)
@@ -227,8 +278,9 @@ class _OpBookingStatusSheetState extends State<_OpBookingStatusSheet> {
                       ),
                     ),
                     IconButton(
-                      onPressed:
-                          _savingValue != null ? null : () => Navigator.pop(context),
+                      onPressed: _savingValue != null
+                          ? null
+                          : () => Navigator.pop(context),
                       icon: const Icon(
                         Icons.close_rounded,
                         size: 22,
@@ -339,9 +391,7 @@ class _StatusOptionTile extends StatelessWidget {
                   style: portalText(
                     fontSize: 14,
                     fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color: isSelected
-                        ? option.color
-                        : const Color(0xFF334155),
+                    color: isSelected ? option.color : const Color(0xFF334155),
                   ),
                 ),
               ),

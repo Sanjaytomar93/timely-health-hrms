@@ -84,43 +84,65 @@ class AttendanceUiMapper {
     AttendanceStats? serverStats,
   }) {
     if (serverStats != null) {
-      final otLabel = serverStats.otHours > 0
-          ? (serverStats.otHoursFormatted.isNotEmpty
-                ? serverStats.otHoursFormatted
-                : _hoursLabel(serverStats.otHours))
-          : '0';
+      final otLabel = serverStats.otHoursFormatted.isNotEmpty
+          ? serverStats.otHoursFormatted
+          : _hoursLabel(serverStats.otHours);
       return AttendanceStatsUiModel(
-        totalRecords: serverStats.totalRecords,
-        onsiteDays: serverStats.onsiteDays,
-        checkedIn: serverStats.checkedIn,
+        totalWorkingDays: serverStats.totalWorkingDays,
         fullDays: serverStats.fullDays,
+        halfDays: serverStats.halfDays,
+        singlePunch: serverStats.singlePunch,
+        absent: serverStats.absent,
+        compOff: serverStats.compOff,
         otHours: serverStats.otHours,
         otHoursLabel: otLabel,
-        claimedOt: serverStats.claimedOt,
+        otDays: serverStats.otDays,
       );
     }
 
-    var onsiteDays = 0;
-    var checkedIn = 0;
     var fullDays = 0;
+    var halfDays = 0;
+    var singlePunch = 0;
+    var otHours = 0.0;
+    var otDays = 0;
+    final days = <String>{};
 
     for (final record in records) {
-      if (record.onsite) onsiteDays++;
-      if (record.isCheckedIn) checkedIn++;
+      final date = record.checkInTime?.toLocal();
+      if (date != null) {
+        days.add('${date.year}-${date.month}-${date.day}');
+      }
+      if (record.checkOutTime == null) {
+        singlePunch++;
+        continue;
+      }
       final hours = record.workingHours > 0
           ? record.workingHours
           : record.totalHours;
-      if (hours >= 8) fullDays++;
+      final shift = record.assignedShiftHours > 0
+          ? record.assignedShiftHours
+          : 8.0;
+      if (hours >= shift) {
+        fullDays++;
+      } else if (hours >= shift / 2) {
+        halfDays++;
+      }
+      if (record.otHours > 0) {
+        otHours += record.otHours;
+        otDays++;
+      }
     }
 
     return AttendanceStatsUiModel(
-      totalRecords: records.length,
-      onsiteDays: onsiteDays,
-      checkedIn: checkedIn,
+      totalWorkingDays: days.isNotEmpty ? days.length : records.length,
       fullDays: fullDays,
-      otHours: 0,
-      otHoursLabel: '0',
-      claimedOt: 0,
+      halfDays: halfDays,
+      singlePunch: singlePunch,
+      absent: 0,
+      compOff: 0,
+      otHours: otHours,
+      otHoursLabel: _hoursLabel(otHours),
+      otDays: otDays,
     );
   }
 
@@ -162,8 +184,7 @@ class AttendanceUiMapper {
     );
   }
 
-  /// OT counts only when worked hours exceed the assigned shift by more than
-  /// 30 minutes.
+  /// OT can be claimed only when it is more than 45 minutes.
   static double _claimableOt(AttendanceRecord record) {
     if (record.checkOutTime == null) return 0;
     var ot = record.otHours;
@@ -176,7 +197,7 @@ class AttendanceUiMapper {
           : 9.0;
       ot = worked - shift;
     }
-    if (ot <= 0.5) return 0;
+    if (ot <= 0.75) return 0;
     return double.parse(ot.toStringAsFixed(2));
   }
 

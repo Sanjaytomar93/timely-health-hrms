@@ -1,3 +1,8 @@
+num revenueWDiff(num retail, num pharmacy) {
+  if (retail == 0) return 0;
+  return retail - pharmacy;
+}
+
 class OpRevenueDepartmentData {
   const OpRevenueDepartmentData({
     this.total = 0,
@@ -59,13 +64,7 @@ class OpRevenueCategoryBreakdown {
 
   num get grandTotal => clinic.total + lab.total + pharmacy.total;
   num get grandCash => clinic.cash + lab.cash + pharmacy.cash;
-  num get grandOnline =>
-      clinic.online +
-      clinic.card +
-      lab.online +
-      lab.card +
-      pharmacy.online +
-      pharmacy.card;
+  num get grandOnline => clinic.online + lab.online + pharmacy.online;
   num get grandDue => clinic.due + lab.due + pharmacy.due;
   num get grandFootfall => clinic.footFall + lab.footFall + pharmacy.footFall;
 }
@@ -417,14 +416,13 @@ class OpRevenueAnalyticsApiResponse {
     }
     final tp = totalPharmacy;
     final cp = categoryBreakdown.pharmacy;
-    final wCash = tp.cash - cp.cash;
-    final wOnline = (tp.online + tp.card) - (cp.online + cp.card);
-    final wTotal = tp.total - (cp.cash + cp.online + cp.card);
-    final wFf = tp.footFall - cp.footFall;
+    final wCash = revenueWDiff(tp.cash, cp.cash);
+    final wOnline = revenueWDiff(tp.online, cp.online);
+    final wFf = revenueWDiff(tp.footFall, cp.footFall);
     return OpRevenueDepartmentData(
       cash: wCash,
       online: wOnline,
-      total: wTotal,
+      total: wCash + wOnline,
       footFall: wFf,
       due: 0,
     );
@@ -434,10 +432,11 @@ class OpRevenueAnalyticsApiResponse {
     final c = categoryBreakdown.clinic;
     final l = categoryBreakdown.lab;
     final cp = categoryBreakdown.pharmacy;
-    if (isRetailZero) {
-      return c.total + l.total + cp.total;
-    }
-    return c.total + l.total + cp.total + wPharmacy.total;
+    final base = (c.cash + c.online + c.due) +
+        (l.cash + l.online + l.due) +
+        (cp.cash + cp.online + cp.due);
+    if (isRetailZero) return base;
+    return base + wPharmacy.total;
   }
 
   num get grandCash {
@@ -454,13 +453,9 @@ class OpRevenueAnalyticsApiResponse {
     final c = categoryBreakdown.clinic;
     final l = categoryBreakdown.lab;
     final cp = categoryBreakdown.pharmacy;
-    final cOnline = c.online + c.card;
-    final lOnline = l.online + l.card;
-    final pOnline = cp.online + cp.card;
-    if (isRetailZero) {
-      return cOnline + lOnline + pOnline;
-    }
-    return cOnline + lOnline + pOnline + wPharmacy.online;
+    final base = c.online + l.online + cp.online;
+    if (isRetailZero) return base;
+    return base + wPharmacy.online;
   }
 
   num get grandDue {

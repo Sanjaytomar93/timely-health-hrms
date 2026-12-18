@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
+import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/features/admin/location_management/data/datasources/location_remote_datasource.dart';
@@ -456,13 +457,16 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
         _selectedState != 'All States' ||
         _selectedPin != 'All Pins';
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: PortalSystemUi.darkStatusBar,
+      child: Scaffold(
       key: _scaffoldKey,
       backgroundColor: const Color(0xFFF8FAFC),
       drawer: const HomeSideDrawer(),
       drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
       body: PortalSafeArea(
         bottom: false,
+        statusBarColor: PortalColors.brand,
         child: Column(
           children: [
             _buildAttendanceStyleAppBar(),
@@ -505,17 +509,17 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
         currentIndex: 0,
         onTap: (i) => EmployeeHomeShell.goToTab(context, i),
       ),
+    ),
     );
   }
 
   Widget _buildAttendanceStyleAppBar() {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -528,11 +532,11 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             onTap: () => _scaffoldKey.currentState?.openDrawer(),
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -542,7 +546,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,7 +557,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                   style: portalText(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+                    color: Colors.white,
                     letterSpacing: 0.1,
                     height: 1.2,
                   ),
@@ -565,7 +569,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),
@@ -574,7 +578,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
           ),
           const SizedBox(width: 8),
           const TopNotificationButton(),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           const TopCalendarButton(),
         ],
       ),

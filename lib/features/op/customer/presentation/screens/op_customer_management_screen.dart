@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
-import 'package:timelay_health/features/notifications/presentation/widgets/top_notification_button.dart';
 import 'package:timelay_health/features/op/customer/data/datasources/op_customer_remote_datasource.dart';
+import 'package:timelay_health/features/op/shared/widgets/op_top_bar.dart';
 import 'package:timelay_health/features/op/customer/data/models/op_customer_contacts_response.dart';
 import 'package:timelay_health/features/op/customer/presentation/models/op_customer_ui.dart';
 import 'package:timelay_health/features/op/customer/presentation/utils/op_customer_export.dart';
@@ -4024,7 +4023,15 @@ class _OpCustomerManagementScreenState
         statusBarColor: const Color(0xFF26204A),
         child: Column(
           children: [
-            _buildTopAppBar(),
+            OpTopBar(
+              title: _selectedTab == 0
+                  ? 'Customer Management'
+                  : 'Doctor Referrals',
+              subtitle: _selectedTab == 0
+                  ? 'Manage referral customers'
+                  : 'Manage referral doctors',
+              onMenuTap: () => Scaffold.maybeOf(context)?.openDrawer(),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF26204A),
@@ -4083,67 +4090,6 @@ class _OpCustomerManagementScreenState
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildTopAppBar() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () => Scaffold.maybeOf(context)?.openDrawer(),
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: SvgPicture.asset(
-                'assets/icons/top_bar/ic_top_menu.svg',
-                width: 18,
-                height: 18,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _selectedTab == 0
-                      ? 'Customer Management'
-                      : 'Doctor Referrals',
-                  style: portalText(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                  ),
-                ),
-                Text(
-                  _selectedTab == 0
-                      ? 'Manage referral customers'
-                      : 'Manage referral doctors',
-                  style: portalText(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.75),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const TopNotificationButton(),
-        ],
       ),
     );
   }

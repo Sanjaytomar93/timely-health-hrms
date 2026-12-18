@@ -18,6 +18,8 @@ class VisitUiModel extends Equatable {
     required this.remark,
     required this.locationExtra,
     required this.createdAt,
+    this.visited = '',
+    this.followedDate,
   });
 
   final String id;
@@ -34,6 +36,8 @@ class VisitUiModel extends Equatable {
   final String remark;
   final String? locationExtra;
   final DateTime? createdAt;
+  final String visited;
+  final DateTime? followedDate;
 
   String get remarksValue => remark == '--' ? '' : remark;
 
@@ -51,6 +55,8 @@ class VisitUiModel extends Equatable {
     remark,
     locationExtra,
     createdAt,
+    visited,
+    followedDate,
   ];
 }
 
@@ -102,6 +108,8 @@ class VisitUiMapper {
       remark: visit.remarks.trim().isEmpty ? '--' : visit.remarks.trim(),
       locationExtra: visit.employeeLocation != null ? 'My location' : null,
       createdAt: visit.createdAt,
+      visited: visit.visited,
+      followedDate: visit.followedDate,
     );
   }
 

@@ -272,7 +272,7 @@ class _AbsentTodayScreenState extends State<AbsentTodayScreen> {
           ];
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: PortalSystemUi.lightStatusBar,
+            value: PortalSystemUi.darkStatusBar,
             child: Scaffold(
               key: _scaffoldKey,
               drawer: const HomeSideDrawer(),
@@ -280,7 +280,7 @@ class _AbsentTodayScreenState extends State<AbsentTodayScreen> {
               backgroundColor: const Color(0xFFF8FAFC),
               body: PortalSafeArea(
                 bottom: false,
-                statusBarColor: PortalColors.surface,
+                statusBarColor: PortalColors.brand,
                 child: Column(
                   children: [
                     _WhiteTopBar(
@@ -493,11 +493,10 @@ class _WhiteTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -510,11 +509,11 @@ class _WhiteTopBar extends StatelessWidget {
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -530,25 +529,14 @@ class _WhiteTopBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: portalText(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: PortalColors.heading,
-                      letterSpacing: 0.1,
-                      height: 1.2,
-                    ),
-                    children: const [
-                      TextSpan(text: 'Absent '),
-                      TextSpan(
-                        text: 'Today',
-                        style: TextStyle(
-                          color: Color(0xFF4F46E5),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
+                Text(
+                  'Absent Today',
+                  style: portalText(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.1,
+                    height: 1.2,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -558,7 +546,7 @@ class _WhiteTopBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),

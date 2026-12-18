@@ -13,6 +13,8 @@ class EmployeeShift {
     required this.assignedDate,
     this.effectiveFrom,
     this.scheduledChange,
+    this.currentWeek,
+    this.weekwiseShifts = const [],
   });
 
   final String id;
@@ -28,6 +30,8 @@ class EmployeeShift {
   final DateTime? assignedDate;
   final DateTime? effectiveFrom;
   final ScheduledShiftChange? scheduledChange;
+  final int? currentWeek;
+  final List<WeekwiseShift> weekwiseShifts;
 
   String get displayTiming {
     final range = timeRange.trim();
@@ -54,4 +58,18 @@ class ScheduledShiftChange {
   final String shiftName;
   final String timeRange;
   final DateTime? effectiveFrom;
+}
+
+class WeekwiseShift {
+  const WeekwiseShift({
+    required this.week,
+    required this.shiftType,
+    required this.shiftName,
+    required this.timeRange,
+  });
+
+  final int week;
+  final String shiftType;
+  final String shiftName;
+  final String timeRange;
 }

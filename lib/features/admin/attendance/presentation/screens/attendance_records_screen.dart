@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
+import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
@@ -311,9 +312,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
           ];
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.dark.copyWith(
-              statusBarColor: Colors.transparent,
-            ),
+            value: PortalSystemUi.darkStatusBar,
             child: Scaffold(
               key: _scaffoldKey,
               backgroundColor: const Color(0xFFF6F8FB),
@@ -321,7 +320,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
               drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
               body: PortalSafeArea(
                 bottom: false,
-                statusBarColor: Colors.white,
+                statusBarColor: PortalColors.brand,
                 child: Column(
                   children: [
                     _WhiteTopBar(
@@ -628,11 +627,10 @@ class _WhiteTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -645,11 +643,11 @@ class _WhiteTopBar extends StatelessWidget {
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -665,25 +663,14 @@ class _WhiteTopBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: portalText(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: PortalColors.heading,
-                      letterSpacing: 0.1,
-                      height: 1.2,
-                    ),
-                    children: const [
-                      TextSpan(text: 'Attendance '),
-                      TextSpan(
-                        text: 'List',
-                        style: TextStyle(
-                          color: Color(0xFF4F46E5),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
+                Text(
+                  'Attendance List',
+                  style: portalText(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.1,
+                    height: 1.2,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -693,7 +680,7 @@ class _WhiteTopBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),
@@ -925,13 +912,13 @@ class _FilterItemButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(999),
         child: Container(
           height: 33,
           padding: const EdgeInsets.symmetric(horizontal: 5),
           decoration: BoxDecoration(
             color: effectiveBg,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(color: effectiveBorder),
           ),
           child: Row(
@@ -1042,104 +1029,68 @@ class _OverviewMetricsSection extends StatelessWidget {
                     ),
                   ],
                 ),
-              )
-            else
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Swipe to see more',
-                    style: portalText(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: PortalColors.muted,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: PortalColors.muted,
-                  ),
-                ],
               ),
           ],
         ),
         const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cardWidth =
-                ((constraints.maxWidth - 16) / 3).floorToDouble();
-
-            return SizedBox(
-              height: 84,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                children: [
-                  _MetricCard(
-                    width: cardWidth,
-                    title: 'TOTAL RECORDS',
-                    value: '${ui.totalRecords}',
-                    subtitle: 'in selected period',
-                    icon: Icons.people_alt_outlined,
-                    accentColor: PortalColors.brand,
-                    accentBg: PortalColors.brandTint,
-                    isSelected: selectedMetric == 'all',
-                    onTap: () => onSelectMetric('all'),
-                  ),
-                  const SizedBox(width: 8),
-                  _MetricCard(
-                    width: cardWidth,
-                    title: 'ONSITE ENTRIES',
-                    value: '${ui.onsiteEntries}',
-                    subtitle: 'office check-ins',
-                    icon: Icons.location_on_outlined,
-                    accentColor: const Color(0xFF10B981),
-                    accentBg: const Color(0xFFECFDF5),
-                    isSelected: selectedMetric == 'onsite',
-                    onTap: () => onSelectMetric('onsite'),
-                  ),
-                  const SizedBox(width: 8),
-                  _MetricCard(
-                    width: cardWidth,
-                    title: 'ACTIVE CHECKED IN',
-                    value: '${ui.activeEntries}',
-                    subtitle: 'currently active',
-                    icon: Icons.person_pin_circle_outlined,
-                    accentColor: const Color(0xFFF59E0B),
-                    accentBg: const Color(0xFFFEF3C7),
-                    isSelected: selectedMetric == 'active',
-                    onTap: () => onSelectMetric('active'),
-                  ),
-                  const SizedBox(width: 8),
-                  _MetricCard(
-                    width: cardWidth,
-                    title: 'SHOWING',
-                    value: '${ui.records.length}',
-                    subtitle: 'on this page',
-                    icon: Icons.filter_alt_outlined,
-                    accentColor: const Color(0xFF6366F1),
-                    accentBg: const Color(0xFFEEF0FF),
-                    isSelected: false,
-                    onTap: () => onSelectMetric('all'),
-                  ),
-                  const SizedBox(width: 8),
-                  _MetricCard(
-                    width: cardWidth,
-                    title: 'TOTAL BREAK TIME',
-                    value: ui.formattedTotalBreakTime,
-                    subtitle: 'has break logs',
-                    icon: Icons.local_cafe_outlined,
-                    accentColor: const Color(0xFF8B5CF6),
-                    accentBg: const Color(0xFFF5F3FF),
-                    isSelected: selectedMetric == 'break',
-                    onTap: () => onSelectMetric('break'),
-                  ),
-                ],
+        Row(
+          children: [
+            Expanded(
+              child: _MetricCard(
+                title: 'TOTAL RECORDS',
+                value: '${ui.totalRecords}',
+                subtitle: 'in selected period',
+                icon: Icons.people_alt_outlined,
+                accentColor: PortalColors.brand,
+                accentBg: PortalColors.brandTint,
+                isSelected: selectedMetric == 'all',
+                onTap: () => onSelectMetric('all'),
               ),
-            );
-          },
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _MetricCard(
+                title: 'ONSITE ENTRIES',
+                value: '${ui.onsiteEntries}',
+                subtitle: 'office check-ins',
+                icon: Icons.location_on_outlined,
+                accentColor: const Color(0xFF10B981),
+                accentBg: const Color(0xFFECFDF5),
+                isSelected: selectedMetric == 'onsite',
+                onTap: () => onSelectMetric('onsite'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _MetricCard(
+                title: 'ACTIVE CHECKED IN',
+                value: '${ui.activeEntries}',
+                subtitle: 'currently active',
+                icon: Icons.person_pin_circle_outlined,
+                accentColor: const Color(0xFFF59E0B),
+                accentBg: const Color(0xFFFEF3C7),
+                isSelected: selectedMetric == 'active',
+                onTap: () => onSelectMetric('active'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _MetricCard(
+                title: 'TOTAL BREAK TIME',
+                value: ui.formattedTotalBreakTime,
+                subtitle: 'has break logs',
+                icon: Icons.local_cafe_outlined,
+                accentColor: const Color(0xFF8B5CF6),
+                accentBg: const Color(0xFFF5F3FF),
+                isSelected: selectedMetric == 'break',
+                onTap: () => onSelectMetric('break'),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -1148,7 +1099,6 @@ class _OverviewMetricsSection extends StatelessWidget {
 
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
-    required this.width,
     required this.title,
     required this.value,
     required this.subtitle,
@@ -1159,7 +1109,6 @@ class _MetricCard extends StatelessWidget {
     this.onTap,
   });
 
-  final double width;
   final String title;
   final String value;
   final String subtitle;
@@ -1172,46 +1121,39 @@ class _MetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: isSelected
-          ? accentBg.withValues(alpha: 0.55)
-          : Colors.white,
-      borderRadius: BorderRadius.circular(12),
+      color: isSelected ? accentBg.withValues(alpha: 0.55) : Colors.white,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          width: width,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected ? accentColor : const Color(0xFFE2E8F0),
-              width: isSelected ? 1.5 : 1.0,
+              color: isSelected ? accentColor : PortalColors.border,
+              width: isSelected ? 1.5 : 1,
             ),
             boxShadow: [
               BoxShadow(
                 color: isSelected
                     ? accentColor.withValues(alpha: 0.12)
                     : Colors.black.withValues(alpha: 0.02),
-                blurRadius: isSelected ? 8 : 5,
+                blurRadius: isSelected ? 8 : 4,
                 offset: const Offset(0, 1.5),
               ),
             ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Text(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 8.5,
+                        fontSize: 9,
                         fontWeight: FontWeight.w700,
                         color: isSelected
                             ? accentColor
@@ -1220,42 +1162,41 @@ class _MetricCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
                   Container(
-                    width: 20,
-                    height: 20,
+                    width: 24,
+                    height: 24,
                     decoration: BoxDecoration(
                       color: isSelected ? accentColor : accentBg,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       icon,
-                      size: 11,
+                      size: 13,
                       color: isSelected ? Colors.white : accentColor,
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 5),
               Text(
                 value,
                 style: portalText(
-                  fontSize: 16.5,
+                  fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: isSelected ? accentColor : const Color(0xFF0F172A),
                   height: 1.1,
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
                 subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: portalText(
-                  fontSize: 8.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w500,
                   color: isSelected
                       ? accentColor.withValues(alpha: 0.8)
-                      : const Color(0xFF94A3B8),
+                      : PortalColors.muted,
                 ),
               ),
             ],
@@ -1863,44 +1804,6 @@ void _showPunchPhotoDialog(BuildContext context, PunchRecordItem record) {
                       )
                     else
                       _buildPlaceholderPhoto(),
-
-                    Positioned(
-                      top: 10,
-                      left: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xDD065F46),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: const Color(0xFF34D399),
-                            width: 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.verified_rounded,
-                              color: Color(0xFF34D399),
-                              size: 13,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Face Verified • Match 99.4%',
-                              style: portalText(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
 
                     Positioned(
                       left: 0,

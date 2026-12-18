@@ -6,6 +6,7 @@ import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/bloc/admin_leave_cubit.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/bloc/admin_leave_state.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/models/admin_leave_requests_ui.dart';
@@ -457,7 +458,7 @@ class _AdminLeaveRequestsScreenState extends State<AdminLeaveRequestsScreen> {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: PortalSystemUi.lightStatusBar,
+      value: PortalSystemUi.darkStatusBar,
       child: Scaffold(
         key: _scaffoldKey,
         drawer: const HomeSideDrawer(),
@@ -465,7 +466,7 @@ class _AdminLeaveRequestsScreenState extends State<AdminLeaveRequestsScreen> {
         backgroundColor: const Color(0xFFF8FAFC),
         body: PortalSafeArea(
           bottom: false,
-          statusBarColor: PortalColors.surface,
+          statusBarColor: PortalColors.brand,
           child: BlocBuilder<AdminLeaveCubit, AdminLeaveState>(
             bloc: _cubit,
             builder: (context, state) {
@@ -497,10 +498,11 @@ class _AdminLeaveRequestsScreenState extends State<AdminLeaveRequestsScreen> {
                       color: PortalColors.brand,
                       onRefresh: () => _cubit.load(isRefresh: true),
                       child: isLoading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: PortalColors.brand,
-                              ),
+                          ? const AdminListShimmer(
+                              statCount: 4,
+                              cardCount: 5,
+                              showSearch: true,
+                              showFilters: true,
                             )
                           : isFailure
                               ? Center(
@@ -752,11 +754,10 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -769,11 +770,11 @@ class _TopBar extends StatelessWidget {
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -794,7 +795,7 @@ class _TopBar extends StatelessWidget {
                   style: portalText(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+                    color: Colors.white,
                     letterSpacing: 0.1,
                     height: 1.2,
                   ),
@@ -806,7 +807,7 @@ class _TopBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),
@@ -821,7 +822,7 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _SearchInput extends StatelessWidget {
+class _SearchInput extends StatefulWidget {
   const _SearchInput({
     required this.controller,
     required this.onChanged,
@@ -831,53 +832,127 @@ class _SearchInput extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
+  State<_SearchInput> createState() => _SearchInputState();
+}
+
+class _SearchInputState extends State<_SearchInput> {
+  late final FocusNode _focusNode;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode()
+      ..addListener(() {
+        if (!mounted) return;
+        setState(() => _focused = _focusNode.hasFocus);
+      });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+    final hasText = widget.controller.text.isNotEmpty;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: PortalColors.border),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _focused
+              ? PortalColors.brand.withValues(alpha: 0.35)
+              : PortalColors.border,
+          width: _focused ? 1.4 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _focused
+                ? PortalColors.brand.withValues(alpha: 0.10)
+                : Colors.black.withValues(alpha: 0.04),
+            blurRadius: _focused ? 14 : 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Row(
         children: [
-          const Icon(Icons.search_rounded, size: 20, color: PortalColors.muted),
-          const SizedBox(width: 8),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _focused || hasText
+                  ? PortalColors.brand.withValues(alpha: 0.10)
+                  : PortalColors.brandTint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: _focused || hasText
+                  ? PortalColors.brand
+                  : PortalColors.muted,
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: TextField(
-              controller: controller,
-              onChanged: onChanged,
+              controller: widget.controller,
+              focusNode: _focusNode,
+              onChanged: (v) {
+                setState(() {});
+                widget.onChanged(v);
+              },
               textAlign: TextAlign.start,
+              cursorColor: PortalColors.brand,
               style: portalText(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
                 color: PortalColors.heading,
               ),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.zero,
-                hintText: 'Search by employee, id, reason...',
+                hintText: 'Search employee, ID or reason...',
                 hintStyle: portalText(
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w500,
-                  color: PortalColors.muted,
+                  color: const Color(0xFFA1A0B5),
                 ),
               ),
             ),
           ),
-          if (controller.text.isNotEmpty)
+          if (hasText)
             GestureDetector(
               onTap: () {
-                controller.clear();
-                onChanged('');
+                widget.controller.clear();
+                widget.onChanged('');
+                setState(() {});
               },
               behavior: HitTestBehavior.opaque,
-              child: const Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: PortalColors.muted,
+              child: Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: PortalColors.brandTint,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 16,
+                  color: PortalColors.brand,
+                ),
               ),
             ),
         ],
@@ -989,17 +1064,18 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? PortalColors.brand : PortalColors.muted;
+    const radius = 20.0;
     return Material(
       color: active ? PortalColors.brandTint : Colors.white,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(radius),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(radius),
         child: Container(
           height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: active
                   ? PortalColors.brand.withValues(alpha: 0.28)
@@ -1068,54 +1144,62 @@ class _StatCardsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: _StatCard(
-            title: 'TOTAL',
-            count: '$totalCount',
-            subtitle: 'all leaves',
-            indicatorColor: PortalColors.brand,
-            indicatorIcon: Icons.apps_rounded,
-            isSelected: activeStatus == 'ALL',
-            onTap: () => onSelectStatus('ALL'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                title: 'TOTAL REQUESTS',
+                count: '$totalCount',
+                subtitle: 'all leaves',
+                indicatorColor: PortalColors.brand,
+                indicatorIcon: Icons.apps_rounded,
+                isSelected: activeStatus == 'ALL',
+                onTap: () => onSelectStatus('ALL'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatCard(
+                title: 'PENDING',
+                count: '$pendingCount',
+                subtitle: 'awaiting',
+                indicatorColor: const Color(0xFFD97706),
+                indicatorIcon: Icons.hourglass_top_rounded,
+                isSelected: activeStatus == 'PENDING',
+                onTap: () => onSelectStatus('PENDING'),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatCard(
-            title: 'PENDING',
-            count: '$pendingCount',
-            subtitle: 'awaiting',
-            indicatorColor: const Color(0xFFD97706),
-            indicatorIcon: Icons.hourglass_top_rounded,
-            isSelected: activeStatus == 'PENDING',
-            onTap: () => onSelectStatus('PENDING'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatCard(
-            title: 'APPROVED',
-            count: '$approvedCount',
-            subtitle: 'approved',
-            indicatorColor: const Color(0xFF059669),
-            indicatorIcon: Icons.check_circle_rounded,
-            isSelected: activeStatus == 'APPROVED',
-            onTap: () => onSelectStatus('APPROVED'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatCard(
-            title: 'REJECTED',
-            count: '$rejectedCount',
-            subtitle: 'rejected',
-            indicatorColor: const Color(0xFFDC2626),
-            indicatorIcon: Icons.cancel_rounded,
-            isSelected: activeStatus == 'REJECTED',
-            onTap: () => onSelectStatus('REJECTED'),
-          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                title: 'APPROVED',
+                count: '$approvedCount',
+                subtitle: 'approved',
+                indicatorColor: const Color(0xFF059669),
+                indicatorIcon: Icons.check_circle_rounded,
+                isSelected: activeStatus == 'APPROVED',
+                onTap: () => onSelectStatus('APPROVED'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatCard(
+                title: 'REJECTED',
+                count: '$rejectedCount',
+                subtitle: 'rejected',
+                indicatorColor: const Color(0xFFDC2626),
+                indicatorIcon: Icons.cancel_rounded,
+                isSelected: activeStatus == 'REJECTED',
+                onTap: () => onSelectStatus('REJECTED'),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -1149,7 +1233,7 @@ class _StatCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
@@ -1178,32 +1262,32 @@ class _StatCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 9,
+                        fontSize: 10,
                         fontWeight: FontWeight.w800,
                         color: indicatorColor,
                         letterSpacing: 0.4,
                       ),
                     ),
                   ),
-                  Icon(indicatorIcon, size: 12, color: indicatorColor),
+                  Icon(indicatorIcon, size: 14, color: indicatorColor),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
                 count,
                 style: portalText(
-                  fontSize: 17,
+                  fontSize: 20,
                   fontWeight: FontWeight.w800,
                   color: isSelected ? indicatorColor : PortalColors.heading,
                 ),
               ),
-              const SizedBox(height: 1),
+              const SizedBox(height: 2),
               Text(
                 subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: portalText(
-                  fontSize: 9.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF94A3B8),
                 ),
@@ -1370,7 +1454,14 @@ class _LeaveRequestCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: Color(0xFFF1F5F9),
+            ),
+          ),
 
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -1482,7 +1573,14 @@ class _LeaveRequestCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: Color(0xFFF1F5F9),
+            ),
+          ),
 
           Row(
             children: [

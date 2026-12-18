@@ -15,6 +15,26 @@ class OpDashboardMapper {
     'This Year',
   ];
 
+  static String? timeFilterParam(String period) {
+    switch (period) {
+      case 'Today':
+        return 'today';
+      case 'Yesterday':
+        return 'yesterday';
+      case 'This Week':
+        return 'thisWeek';
+      case 'This Month':
+        return 'thisMonth';
+      case 'Last Month':
+        return 'lastMonth';
+      case 'This Year':
+        return 'thisYear';
+      case 'All':
+      default:
+        return null;
+    }
+  }
+
   static const quickActions = [
     OpQuickActionUi(
       label: 'Doctors',
@@ -138,7 +158,7 @@ class OpDashboardMapper {
     final clinic = cb.clinic;
     final lab = cb.lab;
     final pharmacy = cb.pharmacy;
-    final collected = s.totalCollected;
+    final collected = clinic.total + lab.total + pharmacy.total;
     final fyLabel = api.trend.monthLabel.trim().isNotEmpty
         ? api.trend.monthLabel.trim()
         : fyLabelForYear(trendYear);

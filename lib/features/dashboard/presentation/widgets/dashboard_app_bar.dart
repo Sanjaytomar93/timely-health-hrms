@@ -15,11 +15,17 @@ class DashboardAppBar extends StatelessWidget {
     final isAdmin = kForceAdminHome ||
         (AuthSession.currentEmployee?.isAdmin ?? false);
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 2, 18, 6),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: PortalColors.brand,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(18)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
       child: Row(
         children: [
           GestureDetector(
@@ -30,7 +36,7 @@ class DashboardAppBar extends StatelessWidget {
               height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -40,7 +46,7 @@ class DashboardAppBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -52,25 +58,27 @@ class DashboardAppBar extends StatelessWidget {
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
-                    letterSpacing: -0.3,
-                    height: 1.1,
+                    letterSpacing: 0.1,
+                    height: 1.2,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  isAdmin ? 'ADMIN PORTAL' : 'EMPLOYEE PORTAL',
+                  isAdmin ? 'Admin Portal' : 'Employee Portal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: portalText(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: 0.72),
-                    letterSpacing: 1.4,
-                    height: 1.45,
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.75),
+                    height: 1.3,
                   ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           const TopNotificationButton(),
-          const SizedBox(width: 14),
+          const SizedBox(width: 10),
           const TopCalendarButton(),
         ],
       ),

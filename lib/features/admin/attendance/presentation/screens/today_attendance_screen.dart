@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
+import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
@@ -329,9 +330,7 @@ class _TodayAttendanceScreenState extends State<TodayAttendanceScreen> {
           ];
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.dark.copyWith(
-              statusBarColor: Colors.transparent,
-            ),
+            value: PortalSystemUi.darkStatusBar,
             child: Scaffold(
               key: _scaffoldKey,
               backgroundColor: const Color(0xFFF6F8FB),
@@ -339,7 +338,7 @@ class _TodayAttendanceScreenState extends State<TodayAttendanceScreen> {
               drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
               body: PortalSafeArea(
                 bottom: false,
-                statusBarColor: Colors.white,
+                statusBarColor: PortalColors.brand,
                 child: Column(
                   children: [
                     _WhiteTopBar(
@@ -599,11 +598,10 @@ class _WhiteTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -616,11 +614,11 @@ class _WhiteTopBar extends StatelessWidget {
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -636,25 +634,14 @@ class _WhiteTopBar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: portalText(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: PortalColors.heading,
-                      letterSpacing: 0.1,
-                      height: 1.2,
-                    ),
-                    children: const [
-                      TextSpan(text: "Today's "),
-                      TextSpan(
-                        text: 'Attendance',
-                        style: TextStyle(
-                          color: Color(0xFF4F46E5),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
+                Text(
+                  "Today's Attendance",
+                  style: portalText(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.1,
+                    height: 1.2,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -664,7 +651,7 @@ class _WhiteTopBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),

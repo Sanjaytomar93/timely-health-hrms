@@ -72,6 +72,21 @@ class AttendanceSummaryStats {
     totalLateDays: 0,
     totalOvertime: '0h 0m',
   );
+
+  factory AttendanceSummaryStats.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return empty;
+    final avgRaw = json['avgWorkDays'];
+    final avgWorkDays = avgRaw is num
+        ? avgRaw.toDouble()
+        : double.tryParse(avgRaw?.toString() ?? '') ?? 0;
+    return AttendanceSummaryStats(
+      totalEmployees: (json['totalEmployees'] as num?)?.toInt() ?? 0,
+      avgWorkDays: avgWorkDays,
+      totalOnsite: (json['totalOnsite'] as num?)?.toInt() ?? 0,
+      totalLateDays: (json['totalLateDays'] as num?)?.toInt() ?? 0,
+      totalOvertime: (json['totalOvertime'] ?? '0h 0m').toString(),
+    );
+  }
 }
 
 class AttendanceRosterItem {
@@ -217,9 +232,10 @@ class AttendanceSummaryUi {
   );
 
   factory AttendanceSummaryUi.fromApiJson(Map<String, dynamic> json) {
-    final meta = AttendanceSummaryMeta.fromJson(
-      json['meta'] as Map<String, dynamic>?,
-    );
+    final metaRaw = json['meta'] is Map
+        ? Map<String, dynamic>.from(json['meta'] as Map)
+        : null;
+    final meta = AttendanceSummaryMeta.fromJson(metaRaw);
 
     final rawEmps = json['employees'];
     final roster = <AttendanceRosterItem>[];
@@ -233,27 +249,10 @@ class AttendanceSummaryUi {
       }
     }
 
-    final totalEmployees =
-        meta.totalEmployees > 0 ? meta.totalEmployees : roster.length;
-    final totalWorkDays =
-        roster.fold<double>(0.0, (sum, e) => sum + e.workDays);
-    final avgWorkDays =
-        roster.isNotEmpty ? (totalWorkDays / roster.length) : 0.0;
-    final totalOnsite = roster.fold<int>(0, (sum, e) => sum + e.onSite);
-    final totalLateDays = roster.fold<int>(0, (sum, e) => sum + e.late);
-    final totalOtHours =
-        roster.fold<double>(0.0, (sum, e) => sum + e.otHours);
-
-    final otH = totalOtHours.toInt();
-    final otM = ((totalOtHours - otH) * 60).round();
-    final totalOvertime = '${otH}h ${otM}m';
-
-    final stats = AttendanceSummaryStats(
-      totalEmployees: totalEmployees,
-      avgWorkDays: double.parse(avgWorkDays.toStringAsFixed(1)),
-      totalOnsite: totalOnsite,
-      totalLateDays: totalLateDays,
-      totalOvertime: totalOvertime,
+    // API returns stats under meta.stats (fallback: top-level stats)
+    final statsRaw = metaRaw?['stats'] ?? json['stats'];
+    final stats = AttendanceSummaryStats.fromJson(
+      statsRaw is Map ? Map<String, dynamic>.from(statsRaw as Map) : null,
     );
 
     return AttendanceSummaryUi(

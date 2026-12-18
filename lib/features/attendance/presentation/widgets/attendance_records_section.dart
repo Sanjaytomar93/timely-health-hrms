@@ -60,10 +60,6 @@ class AttendanceRecordsSection extends StatelessWidget {
               child: _SectionHeader(count: filteredCount),
             ),
             _EmptyEntry() => const _EmptyRecords(),
-            _MonthEntry(:final label, :final count) => Padding(
-              padding: EdgeInsets.only(top: index == 1 ? 0 : 6, bottom: 10),
-              child: _MonthHeader(label: label, count: count),
-            ),
             _RecordEntry(:final record) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: RepaintBoundary(
@@ -110,19 +106,7 @@ class AttendanceRecordsSection extends StatelessWidget {
       return entries;
     }
 
-    final counts = <String, int>{};
     for (final record in list) {
-      final key = _monthLabel(record);
-      counts[key] = (counts[key] ?? 0) + 1;
-    }
-
-    String? current;
-    for (final record in list) {
-      final label = _monthLabel(record);
-      if (label != current) {
-        current = label;
-        entries.add(_MonthEntry(label, counts[label]!));
-      }
       entries.add(_RecordEntry(record));
     }
     if (hasMore) {
@@ -131,11 +115,6 @@ class AttendanceRecordsSection extends StatelessWidget {
       entries.add(const _EndEntry());
     }
     return entries;
-  }
-
-  static String _monthLabel(AttendanceRecordUiModel record) {
-    final d = record.checkInDate;
-    return d == null ? 'Other' : '${_months[d.month - 1]} ${d.year}';
   }
 }
 
@@ -149,13 +128,6 @@ class _HeaderEntry extends _Entry {
 
 class _EmptyEntry extends _Entry {
   const _EmptyEntry();
-}
-
-class _MonthEntry extends _Entry {
-  const _MonthEntry(this.label, this.count);
-
-  final String label;
-  final int count;
 }
 
 class _RecordEntry extends _Entry {
@@ -223,54 +195,6 @@ class _SectionHeader extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: PortalColors.brand,
             ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _MonthHeader extends StatelessWidget {
-  const _MonthHeader({required this.label, required this.count});
-
-  final String label;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 4,
-          height: 14,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: PortalColors.brandGradient,
-            ),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          label.toUpperCase(),
-          style: portalText(
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            color: PortalColors.secondaryText,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(child: Container(height: 1, color: PortalColors.border)),
-        const SizedBox(width: 8),
-        Text(
-          '$count',
-          style: portalText(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            color: PortalColors.muted,
           ),
         ),
       ],
@@ -553,12 +477,12 @@ class AttendanceRecordCard extends StatelessWidget {
                     color: PortalColors.muted,
                     bordered: true,
                   ),
-                  if (data.otHours > 0 || data.claimableOtHours > 0) ...[
+                  if (data.showsOtHours) ...[
                     const SizedBox(width: 5),
                     _Tag(
                       icon: Icons.timer_rounded,
                       text:
-                          'OT Hours ${AttendanceUiMapper.hoursLabel(data.otHours > 0 ? data.otHours : data.claimableOtHours)}',
+                          'OT Hours ${AttendanceUiMapper.hoursLabel(data.shownOtHours)}',
                       bg: OtColors.tint,
                       color: OtColors.text,
                     ),
@@ -568,19 +492,6 @@ class AttendanceRecordCard extends StatelessWidget {
                     _Tag(
                       icon: Icons.task_alt_rounded,
                       text: data.otClaimStatus,
-                      bg: PortalColors.greenTint,
-                      color: PortalColors.green,
-                    ),
-                  ],
-                  if (data.otHours > 0 ||
-                      data.claimableOtHours > 0 ||
-                      data.otAmount > 0 ||
-                      data.otClaimed) ...[
-                    const SizedBox(width: 5),
-                    _Tag(
-                      icon: Icons.currency_rupee_rounded,
-                      text:
-                          'OT Amount ${data.otAmount > 0 ? data.otAmount.toStringAsFixed(2) : '-'}',
                       bg: PortalColors.greenTint,
                       color: PortalColors.green,
                     ),

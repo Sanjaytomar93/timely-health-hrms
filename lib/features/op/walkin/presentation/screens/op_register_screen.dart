@@ -21,6 +21,7 @@ import 'package:timelay_health/features/auth/data/auth_session.dart';
 import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
 import 'package:timelay_health/features/op/walkin/presentation/models/op_walkin_ui.dart';
 import 'package:timelay_health/features/op/walkin/presentation/widgets/op_booking_success_dialog.dart';
+import 'package:timelay_health/features/op/walkin/presentation/widgets/op_registration_datetime_card.dart';
 
 class OpRegisterScreen extends StatefulWidget {
   const OpRegisterScreen({super.key, this.onMenuTap, this.editPatient});
@@ -63,6 +64,10 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
   String? _serviceType;
   DateTime? _dob;
   DateTime _appointmentDate = DateTime.now();
+  late DateTime _regDate;
+  late TimeOfDay _regTime;
+  bool _regCustomized = false;
+  bool _apptTouched = false;
   final List<({String name, String price})> _services = [];
   final List<_LabAmountItem> _labItems = [];
   final List<_LabAmountItem> _pharmacyItems = [];
@@ -153,6 +158,9 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _regDate = DateTime(now.year, now.month, now.day);
+    _regTime = TimeOfDay(hour: now.hour, minute: now.minute);
     if (_isEdit) _prefillFromEditPatient();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -919,6 +927,12 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
 
   void _syncEnterAmountToPayable() {
     if (_isEdit) return;
+    if (_paymentMode == 'Due') {
+      if (_amountReceived.text != '0' && _amountReceived.text != '0.0') {
+        _amountReceived.text = '0';
+      }
+      return;
+    }
     final p = _payable;
     if (p <= 0) {
       if (_amountReceived.text.isNotEmpty) _amountReceived.clear();
@@ -932,11 +946,14 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
 
   bool get _hasPaymentMode => _paymentMode != 'Select Mode';
 
+  bool get _isDuePayment => _paymentMode == 'Due';
+
   String _clinicPayStatusLabel({
     required double received,
     required double payable,
   }) {
     if (!_hasPaymentMode) return 'Select Mode';
+    if (_isDuePayment) return 'Due';
     return _paymentStatusOf(received, payable);
   }
 
@@ -984,6 +1001,7 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
         _age.text = '${before ? years - 1 : years}';
       } else {
         _appointmentDate = picked;
+        _apptTouched = true;
         _slot = null;
         _slotId = null;
         _availableSlots = const [];
@@ -991,6 +1009,62 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
       }
     });
     if (!dob) _loadDoctorSlots();
+  }
+
+  void _applyRegistrationDateTime(
+    DateTime date, {
+    TimeOfDay? time,
+    required bool customized,
+  }) {
+    final nextDate = DateTime(date.year, date.month, date.day);
+    final syncAppt = !_apptTouched && nextDate != _appointmentDate;
+    setState(() {
+      _regDate = nextDate;
+      if (time != null) _regTime = time;
+      _regCustomized = customized;
+      if (syncAppt) {
+        _appointmentDate = nextDate;
+        _slot = null;
+        _slotId = null;
+        _availableSlots = const [];
+        _slotObjects = const [];
+      }
+    });
+    if (syncAppt &&
+        _serviceType == 'Doctor Consultation' &&
+        (_doctorId ?? '').isNotEmpty) {
+      _loadDoctorSlots();
+    }
+  }
+
+  Future<void> _pickRegistrationDate() async {
+    final picked = await showOpRegistrationDatePicker(
+      context: context,
+      initialDate: _regDate,
+    );
+    if (!mounted || picked == null) return;
+    _applyRegistrationDateTime(picked, customized: true);
+  }
+
+  Future<void> _pickRegistrationTime() async {
+    final picked = await showOpRegistrationTimePicker(
+      context: context,
+      initialTime: _regTime,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _regTime = picked;
+      _regCustomized = true;
+    });
+  }
+
+  void _resetRegistrationDateTimeToNow() {
+    final now = DateTime.now();
+    _applyRegistrationDateTime(
+      now,
+      time: TimeOfDay(hour: now.hour, minute: now.minute),
+      customized: false,
+    );
   }
 
   static String? _genderFromTitle(String title) {
@@ -1098,9 +1172,13 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
     setState(() => _saving = true);
     try {
       final payable = _payable;
-      final received = _received;
-      final status = _paymentStatusOf(received, payable);
-      final amountPaid = _amountPaidOf(received, payable);
+      final received =
+          (!_usesItemPayments && _isDuePayment) ? 0.0 : _received;
+      final status = (!_usesItemPayments && _isDuePayment)
+          ? 'Due'
+          : _paymentStatusOf(received, payable);
+      final amountPaid =
+          (!_usesItemPayments && _isDuePayment) ? 0.0 : _amountPaidOf(received, payable);
       final balance = payable - amountPaid < 0 ? 0.0 : payable - amountPaid;
       final discAmt = _usesItemPayments ? _labDiscountTotal : _discountValue;
       final discTypeRaw = _discountType.startsWith('%') ? '%' : '₹';
@@ -1111,7 +1189,8 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
       var subtotalOut = _subtotal;
       if (!_usesItemPayments) {
         var remainingPaid = amountPaid;
-        final itemMode = _modeDisplay(_paymentModeApi);
+        final itemMode =
+            _isDuePayment ? '' : _modeDisplay(_paymentModeApi);
         final sourceServices = List<({String name, String price})>.from(
           _services,
         );
@@ -1201,11 +1280,22 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
                   .map((e) => e.paymentType.toLowerCase())
                   .followedBy([''])
                   .first)
-          : (_paymentMode == 'Select Mode' ? '' : _paymentModeApi);
+          : (_paymentMode == 'Select Mode' || _isDuePayment
+              ? ''
+              : _paymentModeApi);
       final doctorId = (_doctorId ?? '').trim();
       final slotId = (_slotId ?? '').trim();
       final ageText = _age.text.trim();
       final ageNum = int.tryParse(ageText);
+      final regIso = _regCustomized
+          ? DateTime(
+              _regDate.year,
+              _regDate.month,
+              _regDate.day,
+              _regTime.hour,
+              _regTime.minute,
+            ).toUtc().toIso8601String()
+          : null;
 
       final payload = <String, dynamic>{
         'patientTitle': _title ?? '',
@@ -1234,6 +1324,11 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
         'grandTotal': payable,
         'totalAmount': payable,
         'appointmentDate': _fmtApiDate(_appointmentDate),
+        if (regIso != null) ...{
+          'createdAt': regIso,
+          'bookedAt': regIso,
+          'registrationDate': regIso,
+        },
         'isOP': true,
         'status': 'confirmed',
         'serviceItems': svcPayload,
@@ -2224,6 +2319,16 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
 
   List<Widget> _step1() {
     return [
+      if (!_isEdit) ...[
+        OpRegistrationDateTimeCard(
+          date: _regDate,
+          time: _regTime,
+          onPickDate: _pickRegistrationDate,
+          onPickTime: _pickRegistrationTime,
+          onResetNow: _regCustomized ? _resetRegistrationDateTimeToNow : null,
+        ),
+        const SizedBox(height: 12),
+      ],
       _Card(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3249,6 +3354,11 @@ class _OpRegisterScreenState extends State<OpRegisterScreen> {
                                         _paymentMode = v;
                                         if (v != 'Online' && v != 'Card') {
                                           _transactionId.clear();
+                                        }
+                                        if (v == 'Due') {
+                                          _amountReceived.text = '0';
+                                        } else {
+                                          _syncEnterAmountToPayable();
                                         }
                                       }),
                                     ),

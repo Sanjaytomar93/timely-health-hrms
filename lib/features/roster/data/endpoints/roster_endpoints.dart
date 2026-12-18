@@ -10,4 +10,6 @@ class RosterEndpoints {
       '$_base/shifts/my-week-off'
       '?employeeId=${Uri.encodeQueryComponent(employeeId)}'
       '&month=${Uri.encodeQueryComponent(month)}';
+
+  static const String workAssignments = '$_base/work-types/assignments';
 }

@@ -154,21 +154,24 @@ class OpWalkinRemoteDataSource {
       ),
     );
 
-    final streamed =
-        await _client.send(request).timeout(const Duration(seconds: 90));
+    final streamed = await _client
+        .send(request)
+        .timeout(const Duration(seconds: 90));
     final response = await http.Response.fromStream(streamed);
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic> && decoded['success'] == true) {
         final data = decoded['data'];
-        final url = (decoded['url']?.toString() ??
-                (data is Map ? data['prescriptionUrl']?.toString() : null) ??
-                '')
-            .trim();
-        final uploadedAt = (data is Map
-                    ? data['prescriptionUploadedAt']?.toString()
-                    : null) ??
+        final url =
+            (decoded['url']?.toString() ??
+                    (data is Map
+                        ? data['prescriptionUrl']?.toString()
+                        : null) ??
+                    '')
+                .trim();
+        final uploadedAt =
+            (data is Map ? data['prescriptionUploadedAt']?.toString() : null) ??
             DateTime.now().toIso8601String();
         return (
           url: OpWalkinEndpoints.resolveFileUrl(url),
@@ -377,7 +380,8 @@ class OpWalkinRemoteDataSource {
 
     String? serverMsg;
     if (decoded is Map) {
-      serverMsg = decoded['message']?.toString() ??
+      serverMsg =
+          decoded['message']?.toString() ??
           decoded['error']?.toString() ??
           decoded['msg']?.toString();
     }

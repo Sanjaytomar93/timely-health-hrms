@@ -76,8 +76,7 @@ class OpWalkinPatientUi {
     final labItems = bookingData['labItems'];
     final labTotal = double.tryParse('${bookingData['labTotal'] ?? 0}') ?? 0;
     if ((labItems is List && labItems.isNotEmpty) || labTotal > 0) return true;
-    final labAmt =
-        double.tryParse(lab.replaceAll(RegExp(r'[₹,\s]'), '')) ?? 0;
+    final labAmt = double.tryParse(lab.replaceAll(RegExp(r'[₹,\s]'), '')) ?? 0;
     return labAmt > 0;
   }
 
@@ -192,8 +191,7 @@ class OpWalkinPatientUi {
   /// Clinic / Lab / Pharmacy discounts (React `getCategoryDiscounts`).
   static (double, double, double) categoryDiscountAmounts(
     Map<String, dynamic> json,
-  ) =>
-      _categoryDiscountsOf(json);
+  ) => _categoryDiscountsOf(json);
 
   static (double, double, double) _categoryDiscountsOf(
     Map<String, dynamic> json,
@@ -222,7 +220,8 @@ class OpWalkinPatientUi {
     if (bookDisc > 0) {
       final bookType = '${json['discountType'] ?? '₹'}';
       if (bookType.contains('%')) {
-        final sub = double.tryParse(
+        final sub =
+            double.tryParse(
               '${json['subtotal'] ?? json['finalPayable'] ?? json['totalAmount'] ?? 0}',
             ) ??
             0;
@@ -236,17 +235,17 @@ class OpWalkinPatientUi {
 
   (String, String, String) get categoryDiscounts {
     final d = _categoryDiscountsOf(bookingData);
-    return (
-      _fmtDisc('C', d.$1),
-      _fmtDisc('L', d.$2),
-      _fmtDisc('P', d.$3),
-    );
+    return (_fmtDisc('C', d.$1), _fmtDisc('L', d.$2), _fmtDisc('P', d.$3));
   }
 
   /// React `getCategoryStatuses` — Paid / Partial / Due / Empty per category.
   (String, String, String) get categoryStatuses {
     final s = _categoryStatusesOf(bookingData);
-    return (s['clinic'] ?? 'Empty', s['lab'] ?? 'Empty', s['pharmacy'] ?? 'Empty');
+    return (
+      s['clinic'] ?? 'Empty',
+      s['lab'] ?? 'Empty',
+      s['pharmacy'] ?? 'Empty',
+    );
   }
 
   static double _svcPaidNet(Map s) {
@@ -384,7 +383,8 @@ class OpWalkinPatientUi {
   }
 
   static double _finalPayableOf(Map<String, dynamic> json) {
-    final finalPay = double.tryParse(
+    final finalPay =
+        double.tryParse(
           '${json['finalPayable'] ?? json['finalPayableAmount'] ?? json['grandTotal'] ?? json['totalAmount'] ?? 0}',
         ) ??
         0;
@@ -399,7 +399,7 @@ class OpWalkinPatientUi {
 
   /// React `getBookingPaidInfo` — item dues first, else booking status.
   static ({double finalPay, double paid, double balance, String status})
-      _bookingPaidInfo(Map<String, dynamic> json) {
+  _bookingPaidInfo(Map<String, dynamic> json) {
     final finalPay = _finalPayableOf(json);
     if (finalPay <= 0) {
       return (finalPay: 0, paid: 0, balance: 0, status: 'Due');
@@ -448,11 +448,15 @@ class OpWalkinPatientUi {
 
     double paid;
     double balance;
-    final rawBookingPs =
-        (json['paymentStatus'] ?? '').toString().trim().toLowerCase();
+    final rawBookingPs = (json['paymentStatus'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
     final bookingAmountPaid =
-        double.tryParse('${json['amountPaid'] ?? json['partialAmount'] ?? 0}') ??
-            0;
+        double.tryParse(
+          '${json['amountPaid'] ?? json['partialAmount'] ?? 0}',
+        ) ??
+        0;
 
     if (hasExplicitDue) {
       balance = totalDue;
@@ -493,17 +497,60 @@ class OpWalkinPatientUi {
       balance = 0;
     }
 
-    return (
-      finalPay: finalPay,
-      paid: paid,
-      balance: balance,
-      status: status,
-    );
+    return (finalPay: finalPay, paid: paid, balance: balance, status: status);
   }
 
   static String _fmtMoney(double v) {
     if (v == v.roundToDouble()) return '₹${v.toInt()}';
     return '₹${v.toStringAsFixed(2)}';
+  }
+
+  /// Payment modes are collected from paid item rows so the customer card can
+  /// accurately show split receipts such as CASH/ONLINE after a due is cleared.
+  static String _paymentModesOf(Map<String, dynamic> json) {
+    final modes = <String>[];
+    void collect(dynamic source) {
+      if (source is! List) return;
+      for (final raw in source) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final paid = double.tryParse('${item['paidAmount'] ?? 0}') ?? 0;
+        final mode = (item['paymentMode'] ?? '').toString().trim();
+        if (paid <= 0 || mode.isEmpty || mode.toLowerCase() == 'n/a') continue;
+        final label = mode.toUpperCase();
+        if (!modes.contains(label)) modes.add(label);
+      }
+    }
+
+    collect(json['services'] ?? json['serviceItems']);
+    collect(json['labItems']);
+    collect(json['medicineItems']);
+    if (modes.isNotEmpty) return modes.join('/');
+
+    final fallback = (json['paymentType'] ?? json['paymentMode'] ?? 'CASH')
+        .toString()
+        .trim();
+    return fallback.isEmpty ? 'CASH' : fallback.toUpperCase();
+  }
+
+  static String _referralName(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final value = json[key];
+      if (value is Map) {
+        for (final nameKey in [
+          'name',
+          'fullName',
+          'patientName',
+          'doctorName',
+        ]) {
+          final name = (value[nameKey] ?? '').toString().trim();
+          if (name.isNotEmpty) return name;
+        }
+      }
+      final name = (value ?? '').toString().trim();
+      if (name.isNotEmpty && name.toLowerCase() != 'self') return name;
+    }
+    return '';
   }
 
   static (double, double, double) _amountBreakdown(Map<String, dynamic> json) {
@@ -550,7 +597,8 @@ class OpWalkinPatientUi {
     }
 
     if (clinic + lab + pharmacy <= 0) {
-      clinic = double.tryParse(
+      clinic =
+          double.tryParse(
             '${json['finalPayable'] ?? json['totalAmount'] ?? json['totalFee'] ?? 0}',
           ) ??
           0;
@@ -559,7 +607,8 @@ class OpWalkinPatientUi {
   }
 
   static String prescriptionUrlFromJson(Map<String, dynamic> json) {
-    final raw = json['prescriptionUrl'] ??
+    final raw =
+        json['prescriptionUrl'] ??
         json['prescriptionFileUrl'] ??
         (json['prescription'] is Map
             ? (json['prescription'] as Map)['url']
@@ -590,19 +639,28 @@ class OpWalkinPatientUi {
     final pName = (json['patientName']?.toString() ?? '').trim();
     final displayName = title.isNotEmpty
         ? (pName.toLowerCase().startsWith(title.toLowerCase())
-            ? pName
-            : '$title $pName')
+              ? pName
+              : '$title $pName')
         : (pName.isNotEmpty ? pName : 'Unknown Patient');
 
-    final slot = json['slotDetails'] is Map<String, dynamic>
-        ? json['slotDetails'] as Map<String, dynamic>
-        : null;
+    final slot = json['slotDetails'] is Map
+        ? Map<String, dynamic>.from(json['slotDetails'] as Map)
+        : (json['slotId'] is Map
+              ? Map<String, dynamic>.from(json['slotId'] as Map)
+              : null);
 
-    final docName = slot?['doctorName']?.toString().trim();
-    final doctor = (docName != null && docName.isNotEmpty) ? docName : 'N/A';
+    final slotDoc = slot?['doctorName']?.toString().trim() ?? '';
+    final topDoc = json['doctorName']?.toString().trim() ?? '';
+    final docName = slotDoc.isNotEmpty ? slotDoc : topDoc;
+    final doctor = docName.isNotEmpty ? docName : 'N/A';
 
-    final startTime = slot?['startTime']?.toString().trim() ?? '';
-    final endTime = slot?['endTime']?.toString().trim() ?? '';
+    final slotStart = slot?['startTime']?.toString().trim() ?? '';
+    final topStart = json['startTime']?.toString().trim() ?? '';
+    final startTime = slotStart.isNotEmpty ? slotStart : topStart;
+
+    final slotEnd = slot?['endTime']?.toString().trim() ?? '';
+    final topEnd = json['endTime']?.toString().trim() ?? '';
+    final endTime = slotEnd.isNotEmpty ? slotEnd : topEnd;
     String visitDate = 'N/A';
     if (startTime.isNotEmpty && endTime.isNotEmpty) {
       visitDate = '$startTime – $endTime';
@@ -610,9 +668,8 @@ class OpWalkinPatientUi {
       visitDate = startTime;
     }
 
-    final createdRaw = json['createdAt']?.toString() ??
-        json['bookedAt']?.toString() ??
-        '';
+    final createdRaw =
+        json['createdAt']?.toString() ?? json['bookedAt']?.toString() ?? '';
     String createdDate = '';
     String createdTime = '';
     if (createdRaw.isNotEmpty) {
@@ -641,14 +698,25 @@ class OpWalkinPatientUi {
     final catDisc = _categoryDiscountsOf(json);
     final discountTotal = catDisc.$1 + catDisc.$2 + catDisc.$3;
 
-    final addedBy = json['addedBy'] is Map<String, dynamic>
-        ? json['addedBy'] as Map<String, dynamic>
+    final addedBy = json['addedBy'] is Map
+        ? Map<String, dynamic>.from(json['addedBy'] as Map)
         : null;
-    final bookedByName = addedBy?['name']?.toString() ?? 'Staff';
+    final rawBookedBy = (addedBy?['name'] ?? json['bookedBy'] ?? '')
+        .toString()
+        .trim();
+    final bookedByName = rawBookedBy.isNotEmpty ? rawBookedBy : 'Staff';
     final bookedByEmpId = addedBy?['empId']?.toString() ?? '';
 
-    final refCustomer = json['referredByCustomer']?.toString().trim() ?? '';
-    final refDoctor = json['referredByDoctor']?.toString().trim() ?? '';
+    final refCustomer = _referralName(json, const [
+      'referredByCustomer',
+      'referrerCustomer',
+      'referredCustomer',
+    ]);
+    final refDoctor = _referralName(json, const [
+      'referredByDoctor',
+      'referrerDoctor',
+      'referredDoctor',
+    ]);
 
     final bookingId = json['_id']?.toString() ?? json['id']?.toString() ?? '';
     final invoiceUrl = (json['invoiceUrl']?.toString() ?? '').trim();
@@ -680,14 +748,10 @@ class OpWalkinPatientUi {
           : '—',
       due: _fmtMoney(paidInfo.balance),
       paid: _fmtMoney(paidInfo.paid),
-      payType: (json['paymentType']?.toString() ??
-              json['paymentMode']?.toString() ??
-              'CASH')
-          .toUpperCase(),
+      payType: _paymentModesOf(json),
       payStatus: paidInfo.status.toUpperCase(),
-      referredCustomer:
-          refCustomer.isNotEmpty ? 'Ref: $refCustomer' : 'Ref: Self',
-      referredDoctor: refDoctor.isNotEmpty ? refDoctor : 'No Doctor',
+      referredCustomer: refCustomer,
+      referredDoctor: refDoctor,
       bookedBy: bookedByName,
       bookedByCode: bookedByEmpId,
       bookingId: bookingId,
@@ -714,104 +778,104 @@ class OpWalkinUi {
   final List<OpWalkinPatientUi> patients;
 
   static OpWalkinUi get demo => const OpWalkinUi(
-        periodFilters: [
-          'All',
-          'Today',
-          'Yesterday',
-          'Last 7 Days',
-          'This Month',
-          'Last Month',
-          'This Year',
-        ],
-        selectedPeriod: 'Today',
-        metrics: [
-          OpMetricUi(
-            title: 'TOTAL CLINIC CUSTOMERS',
-            value: '930',
-            accent: Color(0xFF4F46E5),
-            icon: Icons.people_outline_rounded,
-            tint: Color(0xFFEEF2FF),
-          ),
-          OpMetricUi(
-            title: 'PAID',
-            value: '906',
-            subtitle: 'completed payments',
-            accent: Color(0xFF059669),
-            icon: Icons.person_outline_rounded,
-            tint: Color(0xFFECFDF5),
-          ),
-          OpMetricUi(
-            title: 'PARTIAL',
-            value: '5',
-            subtitle: 'partially paid',
-            accent: Color(0xFF2563EB),
-            icon: Icons.access_time_rounded,
-            tint: Color(0xFFEFF6FF),
-          ),
-          OpMetricUi(
-            title: 'DUE',
-            value: '19',
-            subtitle: 'overdue payments',
-            accent: Color(0xFFEA580C),
-            icon: Icons.cancel_outlined,
-            tint: Color(0xFFFFF7ED),
-          ),
-        ],
-        patients: [
-          OpWalkinPatientUi(
-            index: 1,
-            pid: 'TH2611109',
-            createdDate: '16/11/26',
-            createdTime: '12:12 pm',
-            name: 'Mrs. ADILAKSHMI',
-            age: 40,
-            gender: 'Female',
-            phone: '9642809761',
-            doctor: 'DR VAMSHI KRISHNA',
-            visitDate: '12:20 PM – 12:40 PM',
-            rType: 'R-WALKIN',
-            status: 'CONFIRMED',
-            clinic: '₹300',
-            lab: '₹100',
-            pharmacy: '₹0',
-            total: '₹400',
-            discount: '—',
-            due: '₹0',
-            paid: '₹400',
-            payType: 'ONLINE',
-            payStatus: 'PAID',
-            referredCustomer: 'Ref: Self',
-            referredDoctor: 'No Doctor',
-            bookedBy: 'srikanth',
-            bookedByCode: 'TH062',
-          ),
-          OpWalkinPatientUi(
-            index: 2,
-            pid: 'TH2611109',
-            createdDate: '16/11/26',
-            createdTime: '10:49 am',
-            name: 'Mr. V SANTOSH KUMAR',
-            age: 43,
-            gender: 'Male',
-            phone: '7813447584',
-            doctor: 'N/A (Direct Lab)',
-            visitDate: 'N/A',
-            rType: 'N-WALKIN',
-            status: 'CONFIRMED',
-            clinic: '₹0',
-            lab: '₹899',
-            pharmacy: '₹0',
-            total: '₹899',
-            discount: '—',
-            due: '₹0',
-            paid: '₹899',
-            payType: 'ONLINE',
-            payStatus: 'PAID',
-            referredCustomer: 'Ref: Self',
-            referredDoctor: 'No Doctor',
-            bookedBy: 'srikanth',
-            bookedByCode: 'TH062',
-          ),
-        ],
-      );
+    periodFilters: [
+      'All',
+      'Today',
+      'Yesterday',
+      'Last 7 Days',
+      'This Month',
+      'Last Month',
+      'This Year',
+    ],
+    selectedPeriod: 'Today',
+    metrics: [
+      OpMetricUi(
+        title: 'TOTAL CLINIC CUSTOMERS',
+        value: '930',
+        accent: Color(0xFF4F46E5),
+        icon: Icons.people_outline_rounded,
+        tint: Color(0xFFEEF2FF),
+      ),
+      OpMetricUi(
+        title: 'PAID',
+        value: '906',
+        subtitle: 'completed payments',
+        accent: Color(0xFF059669),
+        icon: Icons.person_outline_rounded,
+        tint: Color(0xFFECFDF5),
+      ),
+      OpMetricUi(
+        title: 'PARTIAL',
+        value: '5',
+        subtitle: 'partially paid',
+        accent: Color(0xFF2563EB),
+        icon: Icons.access_time_rounded,
+        tint: Color(0xFFEFF6FF),
+      ),
+      OpMetricUi(
+        title: 'DUE',
+        value: '19',
+        subtitle: 'overdue payments',
+        accent: Color(0xFFEA580C),
+        icon: Icons.cancel_outlined,
+        tint: Color(0xFFFFF7ED),
+      ),
+    ],
+    patients: [
+      OpWalkinPatientUi(
+        index: 1,
+        pid: 'TH2611109',
+        createdDate: '16/11/26',
+        createdTime: '12:12 pm',
+        name: 'Mrs. ADILAKSHMI',
+        age: 40,
+        gender: 'Female',
+        phone: '9642809761',
+        doctor: 'DR VAMSHI KRISHNA',
+        visitDate: '12:20 PM – 12:40 PM',
+        rType: 'R-WALKIN',
+        status: 'CONFIRMED',
+        clinic: '₹300',
+        lab: '₹100',
+        pharmacy: '₹0',
+        total: '₹400',
+        discount: '—',
+        due: '₹0',
+        paid: '₹400',
+        payType: 'ONLINE',
+        payStatus: 'PAID',
+        referredCustomer: 'Ref: Self',
+        referredDoctor: 'No Doctor',
+        bookedBy: 'srikanth',
+        bookedByCode: 'TH062',
+      ),
+      OpWalkinPatientUi(
+        index: 2,
+        pid: 'TH2611109',
+        createdDate: '16/11/26',
+        createdTime: '10:49 am',
+        name: 'Mr. V SANTOSH KUMAR',
+        age: 43,
+        gender: 'Male',
+        phone: '7813447584',
+        doctor: 'N/A (Direct Lab)',
+        visitDate: 'N/A',
+        rType: 'N-WALKIN',
+        status: 'CONFIRMED',
+        clinic: '₹0',
+        lab: '₹899',
+        pharmacy: '₹0',
+        total: '₹899',
+        discount: '—',
+        due: '₹0',
+        paid: '₹899',
+        payType: 'ONLINE',
+        payStatus: 'PAID',
+        referredCustomer: 'Ref: Self',
+        referredDoctor: 'No Doctor',
+        bookedBy: 'srikanth',
+        bookedByCode: 'TH062',
+      ),
+    ],
+  );
 }

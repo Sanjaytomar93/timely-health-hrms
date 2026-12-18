@@ -6,32 +6,64 @@ import 'package:timelay_health/features/admin/dashboard/data/repositories_impl/a
 import 'package:timelay_health/features/admin/dashboard/presentation/models/admin_dashboard_ui.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/dashboard_card.dart';
 
-class AdminTotalStaffCard extends StatelessWidget {
-  const AdminTotalStaffCard({
+class AdminStaffAttendanceSummaryCard extends StatelessWidget {
+  const AdminStaffAttendanceSummaryCard({
     super.key,
     required this.totalStaff,
-    this.onTap,
+    required this.present,
+    required this.absent,
+    required this.late,
+    required this.attendanceRate,
+    this.onTotalTap,
+    this.onPresentTap,
+    this.onAbsentTap,
+    this.onLateTap,
+    this.onRateTap,
   });
 
   final int totalStaff;
-  final VoidCallback? onTap;
+  final int present;
+  final int absent;
+  final int late;
+  final double attendanceRate;
+  final VoidCallback? onTotalTap;
+  final VoidCallback? onPresentTap;
+  final VoidCallback? onAbsentTap;
+  final VoidCallback? onLateTap;
+  final VoidCallback? onRateTap;
+
+  static const _deepIndigo = Color(0xFF26204A);
+  static const _deepIndigoSurface = Color(0xFF312A5E);
+  static const _deepIndigoTrack = Color(0xFF413978);
+  static const _primaryMuted = Color(0xFFC7C2EA);
+  static const _onlineAccent = Color(0xFF34D399);
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(16);
+    final total = totalStaff < 0 ? 0 : totalStaff;
+    final presentCount = present < 0 ? 0 : present;
+    final absentCount = absent < 0 ? 0 : absent;
+    final lateCount = late < 0 ? 0 : late;
+    final presentFrac = total <= 0 ? 0.0 : (presentCount / total).clamp(0.0, 1.0);
+    final absentFrac = total <= 0 ? 0.0 : (1.0 - presentFrac).clamp(0.0, 1.0);
+    final rateLabel = attendanceRate % 1 == 0
+        ? '${attendanceRate.toStringAsFixed(0)}%'
+        : '${attendanceRate.toStringAsFixed(1)}%';
+    final radius = BorderRadius.circular(20);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: PortalColors.brandGradient,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          color: _deepIndigo,
           borderRadius: radius,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.35),
+            width: 2.5,
+          ),
           boxShadow: [
             BoxShadow(
-              color: PortalColors.brand.withValues(alpha: 0.16),
+              color: _deepIndigo.withValues(alpha: 0.18),
               blurRadius: 10,
               offset: const Offset(0, 2),
             ),
@@ -44,310 +76,275 @@ class AdminTotalStaffCard extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(borderRadius: radius),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: radius,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: onTotalTap,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: _deepIndigoSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: _deepIndigoTrack),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.groups_rounded,
+                          size: 18,
+                          color: _primaryMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2.5,
+                            Text(
+                              'TOTAL STAFF',
+                              style: portalText(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: _primaryMuted,
+                                letterSpacing: 0.4,
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'TOTAL STAFF',
-                                style: portalText(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  letterSpacing: 0.5,
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Text(
+                                  '$total',
+                                  style: portalText(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.25,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(
+                                  Icons.trending_up_rounded,
+                                  size: 14,
+                                  color: _onlineAccent,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    'active employees',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: portalText(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: _onlineAccent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    height: 6,
+                    width: double.infinity,
+                    color: _deepIndigoTrack,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final w = constraints.maxWidth;
+                        final presentW = w * presentFrac;
+                        final gap = presentFrac > 0 && absentFrac > 0 ? 2.0 : 0.0;
+                        final absentW =
+                            math.max(0.0, w * absentFrac - gap);
+                        return Stack(
+                          children: [
+                            if (presentW > 0)
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: presentW,
+                                child: const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: _onlineAccent,
+                                    borderRadius: BorderRadius.horizontal(
+                                      left: Radius.circular(999),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 7),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: Text(
-                            '$totalStaff',
-                            style: portalText(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              letterSpacing: -0.3,
-                              height: 1.1,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.trending_up_rounded,
-                              size: 13,
-                              color: Colors.greenAccent.shade200,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'active employees',
-                              style: portalText(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.8),
+                            if (absentW > 0)
+                              Positioned(
+                                left: presentW + gap,
+                                top: 0,
+                                bottom: 0,
+                                width: absentW,
+                                child: const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Color(0xFFDC2626),
+                                    borderRadius: BorderRadius.horizontal(
+                                      right: Radius.circular(999),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
                           ],
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.35),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.12),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.groups_rounded,
-                      size: 24,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class AdminStatCardsGrid extends StatelessWidget {
-  const AdminStatCardsGrid({
-    super.key,
-    required this.metrics,
-    this.onPresentTap,
-    this.onAbsentTap,
-    this.onLateTap,
-    this.onRateTap,
-  });
-
-  final List<AdminStatMetric> metrics;
-  final VoidCallback? onPresentTap;
-  final VoidCallback? onAbsentTap;
-  final VoidCallback? onLateTap;
-  final VoidCallback? onRateTap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (metrics.isEmpty) return const SizedBox.shrink();
-
-    final present = metrics.firstWhere(
-      (m) => m.title.toLowerCase().contains('present'),
-      orElse: () => const AdminStatMetric(
-        title: 'Present Today',
-        value: '0',
-        subtitle: 'employees present',
-        icon: Icons.login_rounded,
-        color: Color(0xFF059669),
-      ),
-    );
-    final absent = metrics.firstWhere(
-      (m) => m.title.toLowerCase().contains('absent'),
-      orElse: () => const AdminStatMetric(
-        title: 'Absent Today',
-        value: '0',
-        subtitle: 'absent employees',
-        icon: Icons.person_off_outlined,
-        color: Color(0xFFEF4444),
-      ),
-    );
-    final lateM = metrics.firstWhere(
-      (m) => m.title.toLowerCase().contains('late'),
-      orElse: () => const AdminStatMetric(
-        title: 'Late Arrival',
-        value: '0',
-        subtitle: 'late records',
-        icon: Icons.access_time_rounded,
-        color: Color(0xFFD97706),
-      ),
-    );
-    final rate = metrics.firstWhere(
-      (m) => m.title.toLowerCase().contains('rate'),
-      orElse: () => const AdminStatMetric(
-        title: 'Attendance Rate',
-        value: '0%',
-        subtitle: 'overall rate',
-        icon: Icons.percent_rounded,
-        color: Color(0xFF2563EB),
-      ),
-    );
-
-    final items = [
-      _StatCardItem(
-        title: 'Present Today',
-        value: present.value,
-        icon: Icons.how_to_reg_outlined,
-        accent: const Color(0xFF10B981),
-        onTap: onPresentTap,
-      ),
-      _StatCardItem(
-        title: 'Absent Today',
-        value: absent.value,
-        icon: Icons.person_off_outlined,
-        accent: const Color(0xFFEF4444),
-        onTap: onAbsentTap,
-      ),
-      _StatCardItem(
-        title: 'Late Arrival',
-        value: lateM.value,
-        icon: Icons.access_time_rounded,
-        accent: const Color(0xFFF59E0B),
-        onTap: onLateTap,
-      ),
-      _StatCardItem(
-        title: 'Attendance Rate',
-        value: rate.value,
-        icon: Icons.trending_up_rounded,
-        accent: const Color(0xFF3B82F6),
-        onTap: onRateTap,
-      ),
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              Expanded(child: _GridStatCard(item: items[i])),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatCardItem {
-  const _StatCardItem({
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.accent,
-    this.onTap,
-  });
-
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color accent;
-  final VoidCallback? onTap;
-}
-
-class _GridStatCard extends StatelessWidget {
-  const _GridStatCard({required this.item});
-
-  final _StatCardItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(14);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        elevation: 0,
-        shadowColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: item.onTap,
-          borderRadius: radius,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: item.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(item.icon, size: 17, color: item.accent),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  item.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: portalText(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
-                    height: 1.1,
-                  ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SummaryMetricTile(
+                        value: '$presentCount',
+                        label: 'Present Today',
+                        icon: Icons.how_to_reg_outlined,
+                        iconBg: const Color(0xFFECFDF5),
+                        iconColor: const Color(0xFF059669),
+                        onTap: onPresentTap,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SummaryMetricTile(
+                        value: '$absentCount',
+                        label: 'Absent Today',
+                        icon: Icons.person_off_outlined,
+                        iconBg: const Color(0xFFFEE2E2),
+                        iconColor: const Color(0xFFDC2626),
+                        onTap: onAbsentTap,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  item.title,
-                  maxLines: 2,
-                  softWrap: true,
-                  style: portalText(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: PortalColors.muted,
-                    height: 1.3,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SummaryMetricTile(
+                        value: '$lateCount',
+                        label: 'Late Arrival',
+                        icon: Icons.schedule_rounded,
+                        iconBg: const Color(0xFFFFFBEB),
+                        iconColor: const Color(0xFFD97706),
+                        onTap: onLateTap,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SummaryMetricTile(
+                        value: rateLabel,
+                        label: 'Attendance Rate',
+                        icon: Icons.trending_up_rounded,
+                        iconBg: const Color(0xFFEFF6FF),
+                        iconColor: const Color(0xFF2563EB),
+                        onTap: onRateTap,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryMetricTile extends StatelessWidget {
+  const _SummaryMetricTile({
+    required this.value,
+    required this.label,
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    this.onTap,
+  });
+
+  final String value;
+  final String label;
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(12);
+    return Material(
+      color: const Color(0xFF312A5E),
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: const BorderSide(color: Color(0xFF413978)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 16, color: iconColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.2,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: portalText(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFFC7C2EA),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

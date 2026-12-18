@@ -2,16 +2,16 @@ import 'package:equatable/equatable.dart';
 import 'package:timelay_health/features/attendance/presentation/models/attendance_record_ui_model.dart';
 
 sealed class AttendanceState extends Equatable {
-  const AttendanceState({
+  AttendanceState({
     this.records = const [],
     this.allRecords = const [],
     this.filteredCount = 0,
     this.hasMore = false,
     this.stats = AttendanceStatsUiModel.empty,
-    this.filter = AttendanceFilter.empty,
+    AttendanceFilter? filter,
     this.shiftLabel = '—',
     this.selectedOtIds = const {},
-  });
+  }) : filter = filter ?? AttendanceFilter.currentMonth();
 
   /// Visible page of filtered records (10 at a time).
   final List<AttendanceRecordUiModel> records;
@@ -44,11 +44,11 @@ sealed class AttendanceState extends Equatable {
 }
 
 class AttendanceInitial extends AttendanceState {
-  const AttendanceInitial();
+  AttendanceInitial();
 }
 
 class AttendanceLoading extends AttendanceState {
-  const AttendanceLoading({
+  AttendanceLoading({
     super.records,
     super.allRecords,
     super.filteredCount,
@@ -61,7 +61,7 @@ class AttendanceLoading extends AttendanceState {
 }
 
 class AttendanceLoaded extends AttendanceState {
-  const AttendanceLoaded({
+  AttendanceLoaded({
     required super.records,
     required super.allRecords,
     required super.filteredCount,
@@ -74,7 +74,7 @@ class AttendanceLoaded extends AttendanceState {
 }
 
 class AttendanceFailureState extends AttendanceState {
-  const AttendanceFailureState(
+  AttendanceFailureState(
     this.message, {
     super.records,
     super.allRecords,

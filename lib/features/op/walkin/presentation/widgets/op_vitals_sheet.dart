@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/features/op/dashboard/presentation/theme/op_colors.dart';
 import 'package:timelay_health/features/op/walkin/data/datasources/op_walkin_remote_datasource.dart';
@@ -12,6 +13,7 @@ Future<OpWalkinPatientUi?> showOpVitalsSheet({
   return showModalBottomSheet<OpWalkinPatientUi>(
     context: context,
     backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.35),
     isScrollControlled: true,
     useRootNavigator: true,
     builder: (_) => OpVitalsSheet(
@@ -129,25 +131,31 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
   @override
   Widget build(BuildContext context) {
     final p = widget.patient;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom;
+    final maxHeight =
+        media.size.height - keyboard - media.padding.top - 24;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: OpColors.primary.withValues(alpha: 0.12),
-            blurRadius: 32,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: bottom),
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        constraints: BoxConstraints(
+          maxHeight: maxHeight.clamp(280.0, media.size.height * 0.9),
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -219,6 +227,8 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -237,7 +247,9 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
                         unit: 'mmHg',
                         hint: 'e.g. 120/80',
                         controller: _bp,
-                        keyboardType: TextInputType.text,
+                        keyboardType: TextInputType.number,
+                        maxLength: 7,
+                        inputFormatters: const [_BpInputFormatter()],
                       ),
                       const SizedBox(height: 14),
                       _VitalField(
@@ -325,6 +337,34 @@ class _OpVitalsSheetState extends State<OpVitalsSheet> {
   }
 }
 
+class _BpInputFormatter extends TextInputFormatter {
+  const _BpInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final raw = newValue.text;
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 6 ? digits.substring(0, 6) : digits;
+
+    var formatted = clipped;
+    if (clipped.length >= 3) {
+      formatted = '${clipped.substring(0, 3)}/${clipped.substring(3)}';
+    }
+    // Backspace on trailing "/" — don't stick on slash
+    if (raw.length < oldValue.text.length && raw.endsWith('/')) {
+      formatted = clipped.length >= 3 ? clipped.substring(0, 3) : clipped;
+    }
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
 class _VitalField extends StatelessWidget {
   const _VitalField({
     required this.label,
@@ -332,6 +372,8 @@ class _VitalField extends StatelessWidget {
     required this.hint,
     required this.controller,
     required this.keyboardType,
+    this.maxLength,
+    this.inputFormatters,
   });
 
   final String label;
@@ -339,6 +381,8 @@ class _VitalField extends StatelessWidget {
   final String hint;
   final TextEditingController controller;
   final TextInputType keyboardType;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
 
   @override
   Widget build(BuildContext context) {
@@ -380,6 +424,8 @@ class _VitalField extends StatelessWidget {
           child: TextField(
             controller: controller,
             keyboardType: keyboardType,
+            maxLength: maxLength,
+            inputFormatters: inputFormatters,
             style: portalText(
               fontSize: 14,
               fontWeight: FontWeight.w600,
@@ -395,6 +441,7 @@ class _VitalField extends StatelessWidget {
               border: InputBorder.none,
               isDense: true,
               contentPadding: EdgeInsets.zero,
+              counterText: '',
             ),
           ),
         ),

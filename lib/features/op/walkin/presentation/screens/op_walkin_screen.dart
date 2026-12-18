@@ -136,17 +136,18 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
         .toLowerCase()
         .replaceAll(RegExp(r'\bdr\b\.?'), ' ')
         .replaceAll(RegExp(r'[^a-z\s]'), ' ');
-    final words = cleaned
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .map(
-          (w) => w.replaceAllMapped(
-            RegExp(r'(.)\1+'),
-            (m) => m.group(1)!,
-          ).replaceAll('h', '').replaceAll('y', 'i'),
-        )
-        .toList()
-      ..sort();
+    final words =
+        cleaned
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .map(
+              (w) => w
+                  .replaceAllMapped(RegExp(r'(.)\1+'), (m) => m.group(1)!)
+                  .replaceAll('h', '')
+                  .replaceAll('y', 'i'),
+            )
+            .toList()
+          ..sort();
     return words.join(' ');
   }
 
@@ -480,9 +481,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
   }
 
   String _dateChipLabel() {
-    if (_period != _dateFilterKey ||
-        _customFrom == null ||
-        _customTo == null) {
+    if (_period != _dateFilterKey || _customFrom == null || _customTo == null) {
       return _dateFilterKey;
     }
     return '${PortalFilterPickers.chipDate(_customFrom!)}-${PortalFilterPickers.chipDate(_customTo!)}';
@@ -509,8 +508,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
   }
 
   String _revenueChipLabel() {
-    if (_revenueCategory == 'All' ||
-        _revenueCategory == 'All Revenue Types') {
+    if (_revenueCategory == 'All' || _revenueCategory == 'All Revenue Types') {
       return _revenueFilterKey;
     }
     return _revenueCategory;
@@ -568,8 +566,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
     );
     if (!mounted || picked == null) return;
     setState(() {
-      _revenueCategory =
-          picked == 'All Revenue Types' ? 'All' : picked;
+      _revenueCategory = picked == 'All Revenue Types' ? 'All' : picked;
     });
     await _loadBookings();
   }
@@ -585,8 +582,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
     final currentReqId = ++_requestId;
     final (from, to) = _resolveDateRange();
     final revenue = _revenueApiValue;
-    final cacheKey =
-        '$currentPeriod|${from ?? 'all'}|${to ?? 'all'}|$revenue';
+    final cacheKey = '$currentPeriod|${from ?? 'all'}|${to ?? 'all'}|$revenue';
 
     if (!isRefresh && _periodCache.containsKey(cacheKey)) {
       final cached = _periodCache[cacheKey]!;
@@ -601,8 +597,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
         _apiPharmacyRevenue = cached.pharmacyRevenue;
         _clinicDetail = cached.clinicDetail ?? const _CategoryRevenueUi();
         _labDetail = cached.labDetail ?? const _CategoryRevenueUi();
-        _pharmacyDetail =
-            cached.pharmacyDetail ?? const _CategoryRevenueUi();
+        _pharmacyDetail = cached.pharmacyDetail ?? const _CategoryRevenueUi();
         _isLoading = false;
       });
       return;
@@ -669,6 +664,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
       ),
     );
     if (result == true && mounted) {
+      _periodCache.clear();
       await _loadBookings(isRefresh: true);
     }
   }
@@ -707,10 +703,7 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
     final action = await OpWalkinExport.showActionSheet(context);
     if (action == null || !mounted) return;
     try {
-      final path = await OpWalkinExport.export(
-        patients: rows,
-        action: action,
-      );
+      final path = await OpWalkinExport.export(patients: rows, action: action);
       if (!mounted) return;
       if (action == OpCsvAction.share) {
         _snack('OP Patient Records CSV shared');
@@ -815,8 +808,9 @@ class _OpWalkinScreenState extends State<OpWalkinScreen> {
                             totalOverride: isDoctor
                                 ? _clinicDetail.total
                                 : _apiTotalCollected,
-                            totalDiscountOverride:
-                                isDoctor ? null : _apiTotalDiscount,
+                            totalDiscountOverride: isDoctor
+                                ? null
+                                : _apiTotalDiscount,
                             clinic: _clinicDetail,
                             lab: _labDetail,
                             pharmacy: _pharmacyDetail,
@@ -946,9 +940,7 @@ class _WalkinTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF26204A),
-      ),
+      decoration: const BoxDecoration(color: Color(0xFF26204A)),
       child: Row(
         children: [
           GestureDetector(
@@ -1177,42 +1169,97 @@ class _WalkinSearchFiltersBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Container(
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.search_rounded,
-                        size: 16,
-                        color: Color(0xFF94A3B8),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          style:
-                              portalText(fontSize: 12, color: OpColors.heading),
-                          textAlignVertical: TextAlignVertical.center,
-                          decoration: InputDecoration(
-                            hintText: 'Search Name, Phone, PID...',
-                            hintStyle: portalText(
-                              fontSize: 12,
-                              color: const Color(0xFF94A3B8),
-                            ),
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    final hasQuery = value.text.trim().isNotEmpty;
+                    return Container(
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: hasQuery
+                              ? OpColors.primary.withValues(alpha: 0.35)
+                              : const Color(0xFFE8E5F5),
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: OpColors.primary.withValues(
+                              alpha: hasQuery ? 0.12 : 0.06,
+                            ),
+                            blurRadius: hasQuery ? 16 : 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: OpColors.primaryTint,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: OpColors.primary.withValues(alpha: 0.14),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: OpColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: controller,
+                              style: portalText(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: OpColors.heading,
+                              ),
+                              cursorColor: OpColors.primary,
+                              textAlignVertical: TextAlignVertical.center,
+                              decoration: InputDecoration(
+                                hintText: 'Search by name, phone or PID',
+                                hintStyle: portalText(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF94A3B8),
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                          if (hasQuery)
+                            GestureDetector(
+                              onTap: controller.clear,
+                              behavior: HitTestBehavior.opaque,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(width: 8),
@@ -1223,16 +1270,18 @@ class _WalkinSearchFiltersBar extends StatelessWidget {
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: onExportTap,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      width: 44,
-                      height: 44,
+                      width: 48,
+                      height: 48,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: const Color(0xFFECFDF5),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: const Color(0xFF0F766E).withValues(alpha: 0.28),
+                          color: const Color(
+                            0xFF0F766E,
+                          ).withValues(alpha: 0.28),
                         ),
                       ),
                       child: const Icon(
@@ -1249,219 +1298,150 @@ class _WalkinSearchFiltersBar extends StatelessWidget {
           const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
-              final itemWidth = (constraints.maxWidth - (3 * 6)) / 4;
+              const gap = 6.0;
+              final count = 1 + extraFilters.length + 1; // + Show/Hide
+              final itemWidth =
+                  (constraints.maxWidth - (count - 1) * gap) / count;
               final periodSelected = periodOptions.contains(selected);
               final periodLabel = periodSelected ? selected : 'Period';
+
+              Widget chip({
+                required VoidCallback onTap,
+                required bool isSelected,
+                required IconData icon,
+                required String label,
+                VoidCallback? onClear,
+                bool showChevron = true,
+              }) {
+                final showClear = onClear != null;
+                return GestureDetector(
+                  onTap: onTap,
+                  child: Container(
+                    width: itemWidth,
+                    height: 32,
+                    padding: EdgeInsets.only(left: 8, right: showClear ? 6 : 8),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFF26204A)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFF26204A)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          icon,
+                          size: 13,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: portalText(
+                              fontSize: 11.5,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isSelected
+                                  ? Colors.white
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                        if (showClear) ...[
+                          const SizedBox(width: 2),
+                          GestureDetector(
+                            onTap: onClear,
+                            behavior: HitTestBehavior.opaque,
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ] else if (showChevron) ...[
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 16,
+                            color: isSelected
+                                ? Colors.white
+                                : const Color(0xFF64748B),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+
               return SizedBox(
                 height: 32,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: onPickPeriod,
-                        child: Container(
-                          constraints: BoxConstraints(minWidth: itemWidth),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: periodSelected
-                                ? const Color(0xFF26204A)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: periodSelected
-                                  ? const Color(0xFF26204A)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.schedule_rounded,
-                                size: 13,
-                                color: periodSelected
-                                    ? Colors.white
-                                    : const Color(0xFF64748B),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                periodLabel,
-                                style: portalText(
-                                  fontSize: 11.5,
-                                  fontWeight: periodSelected
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: periodSelected
-                                      ? Colors.white
-                                      : const Color(0xFF64748B),
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 16,
-                                color: periodSelected
-                                    ? Colors.white
-                                    : const Color(0xFF64748B),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      for (final option in extraFilters) ...[
-                        const SizedBox(width: 6),
-                        Builder(
-                          builder: (_) {
-                            final isDate = option == 'Date';
-                            final isMonth = option == 'Month';
-                            final isRevenue = option == 'Revenue';
-                            final isSelected = isRevenue
-                                ? hasRevenueFilter
-                                : selected == option;
-                            final showClear = isRevenue
-                                ? hasRevenueFilter
-                                : (isSelected &&
+                width: double.infinity,
+                child: Row(
+                  children: [
+                    chip(
+                      onTap: onPickPeriod,
+                      isSelected: periodSelected,
+                      icon: Icons.schedule_rounded,
+                      label: periodLabel,
+                    ),
+                    for (final option in extraFilters) ...[
+                      const SizedBox(width: gap),
+                      Builder(
+                        builder: (_) {
+                          final isDate = option == 'Date';
+                          final isMonth = option == 'Month';
+                          final isRevenue = option == 'Revenue';
+                          final isSelected = isRevenue
+                              ? hasRevenueFilter
+                              : selected == option;
+                          final showClear = isRevenue
+                              ? hasRevenueFilter
+                              : (isSelected &&
                                     (isDate || isMonth) &&
                                     hasCustomRange);
-                            final label = isDate
-                                ? dateLabel
-                                : (isMonth
+                          final label = isDate
+                              ? dateLabel
+                              : (isMonth
                                     ? monthLabel
                                     : (isRevenue ? revenueLabel : option));
-                            return GestureDetector(
-                              onTap: () => onSelected(option),
-                              child: Container(
-                                constraints:
-                                    BoxConstraints(minWidth: itemWidth),
-                                padding: EdgeInsets.only(
-                                  left: 12,
-                                  right: showClear ? 8 : 12,
-                                ),
-                                height: 32,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? const Color(0xFF26204A)
-                                      : Colors.white,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? const Color(0xFF26204A)
-                                        : const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      isDate
-                                          ? Icons.date_range_rounded
-                                          : (isMonth
-                                              ? Icons.calendar_month_rounded
-                                              : Icons
-                                                  .account_balance_wallet_outlined),
-                                      size: 13,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : const Color(0xFF64748B),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      label,
-                                      style: portalText(
-                                        fontSize: 11.5,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                        color: isSelected
-                                            ? Colors.white
-                                            : const Color(0xFF64748B),
-                                      ),
-                                    ),
-                                    if (showClear) ...[
-                                      const SizedBox(width: 4),
-                                      GestureDetector(
-                                        onTap: isRevenue
-                                            ? onClearRevenue
-                                            : onClearCustom,
-                                        behavior: HitTestBehavior.opaque,
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 14,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ] else ...[
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 16,
-                                        color: isSelected
-                                            ? Colors.white
-                                            : const Color(0xFF64748B),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: onToggleOverviewStats,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: showOverviewStats
-                                ? const Color(0xFF26204A)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: showOverviewStats
-                                  ? const Color(0xFF26204A)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                showOverviewStats
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                size: 13,
-                                color: showOverviewStats
-                                    ? Colors.white
-                                    : const Color(0xFF64748B),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                showOverviewStats ? 'Hide' : 'Show',
-                                style: portalText(
-                                  fontSize: 11.5,
-                                  fontWeight: showOverviewStats
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: showOverviewStats
-                                      ? Colors.white
-                                      : const Color(0xFF64748B),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                          return chip(
+                            onTap: () => onSelected(option),
+                            isSelected: isSelected,
+                            icon: isDate
+                                ? Icons.date_range_rounded
+                                : (isMonth
+                                      ? Icons.calendar_month_rounded
+                                      : Icons.account_balance_wallet_outlined),
+                            label: label,
+                            onClear: showClear
+                                ? (isRevenue ? onClearRevenue : onClearCustom)
+                                : null,
+                          );
+                        },
                       ),
                     ],
-                  ),
+                    const SizedBox(width: gap),
+                    chip(
+                      onTap: onToggleOverviewStats,
+                      isSelected: showOverviewStats,
+                      icon: showOverviewStats
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      label: showOverviewStats ? 'Hide' : 'Show',
+                      showChevron: false,
+                    ),
+                  ],
                 ),
               );
             },
@@ -1510,42 +1490,42 @@ class _RevenueSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = totalOverride ??
+    final total =
+        totalOverride ??
         (clinicOnly
             ? clinic.total
             : (clinic.total + lab.total + pharmacy.total));
-    final totalCash =
-        clinicOnly ? clinic.cash : (clinic.cash + lab.cash + pharmacy.cash);
+    final totalCash = clinicOnly
+        ? clinic.cash
+        : (clinic.cash + lab.cash + pharmacy.cash);
     final totalOnline = clinicOnly
         ? clinic.online
         : (clinic.online + lab.online + pharmacy.online);
     final fromCats = clinicOnly
         ? clinic.discount
         : (clinic.discount + lab.discount + pharmacy.discount);
-    final totalDiscount = (totalDiscountOverride != null &&
-            totalDiscountOverride! > 0)
+    final totalDiscount =
+        (totalDiscountOverride != null && totalDiscountOverride! > 0)
         ? totalDiscountOverride!
         : fromCats;
-    final totalDue =
-        clinicOnly ? clinic.due : (clinic.due + lab.due + pharmacy.due);
+    final totalDue = clinicOnly
+        ? clinic.due
+        : (clinic.due + lab.due + pharmacy.due);
     final grandFootFall = clinicOnly
         ? clinic.footFall
         : (clinic.footFall + lab.footFall + pharmacy.footFall);
-    final footfall =
-        grandFootFall > 0 ? grandFootFall : (totalPatientsOverride ?? 0);
+    final footfall = grandFootFall > 0
+        ? grandFootFall
+        : (totalPatientsOverride ?? 0);
 
-    final rows = <({
-      String label,
-      Color accent,
-      _CategoryRevenueUi data,
-      bool alt,
-    })>[
-      (label: 'Clinic', accent: _clinic, data: clinic, alt: false),
-      if (!clinicOnly) ...[
-        (label: 'Lab', accent: _lab, data: lab, alt: true),
-        (label: 'Pharmacy', accent: _pharmacy, data: pharmacy, alt: false),
-      ],
-    ];
+    final rows =
+        <({String label, Color accent, _CategoryRevenueUi data, bool alt})>[
+          (label: 'Clinic', accent: _clinic, data: clinic, alt: false),
+          if (!clinicOnly) ...[
+            (label: 'Lab', accent: _lab, data: lab, alt: true),
+            (label: 'Pharmacy', accent: _pharmacy, data: pharmacy, alt: false),
+          ],
+        ];
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1589,8 +1569,10 @@ class _RevenueSummary extends StatelessWidget {
                 ),
                 const Spacer(),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.07),
                     borderRadius: BorderRadius.circular(999),
@@ -1658,8 +1640,11 @@ class _RevenueSummary extends StatelessWidget {
     );
   }
 
-  Widget _vSep() =>
-      Container(width: 1, color: _border, margin: const EdgeInsets.symmetric(vertical: 1));
+  Widget _vSep() => Container(
+    width: 1,
+    color: _border,
+    margin: const EdgeInsets.symmetric(vertical: 1),
+  );
 
   Widget _cell(
     String text, {
@@ -1677,15 +1662,15 @@ class _RevenueSummary extends StatelessWidget {
         alignment: align == TextAlign.left
             ? Alignment.centerLeft
             : align == TextAlign.center
-                ? Alignment.center
-                : Alignment.centerRight,
+            ? Alignment.center
+            : Alignment.centerRight,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: align == TextAlign.left
               ? Alignment.centerLeft
               : align == TextAlign.center
-                  ? Alignment.center
-                  : Alignment.centerRight,
+              ? Alignment.center
+              : Alignment.centerRight,
           child: Text(
             text,
             maxLines: 1,
@@ -1711,16 +1696,15 @@ class _RevenueSummary extends StatelessWidget {
       TextAlign align = TextAlign.right,
       int flex = 3,
       EdgeInsetsGeometry? padding,
-    }) =>
-        _cell(
-          t,
-          color: color,
-          weight: FontWeight.w600,
-          align: align,
-          flex: flex,
-          fontSize: 12,
-          padding: padding ?? const EdgeInsets.symmetric(horizontal: 4),
-        );
+    }) => _cell(
+      t,
+      color: color,
+      weight: FontWeight.w600,
+      align: align,
+      flex: flex,
+      fontSize: 12,
+      padding: padding ?? const EdgeInsets.symmetric(horizontal: 4),
+    );
 
     return Container(
       color: Colors.white.withValues(alpha: 0.05),
@@ -1729,10 +1713,12 @@ class _RevenueSummary extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            h('DEPT',
-                align: TextAlign.left,
-                flex: 5,
-                padding: const EdgeInsets.only(left: 8, right: 4)),
+            h(
+              'DEPT',
+              align: TextAlign.left,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+            ),
             _vSep(),
             h('FF', align: TextAlign.center, flex: 2),
             _vSep(),
@@ -1744,10 +1730,12 @@ class _RevenueSummary extends StatelessWidget {
             _vSep(),
             h('DUE', color: _due, flex: 4),
             _vSep(),
-            h('TOTAL',
-                color: _ink,
-                flex: 5,
-                padding: const EdgeInsets.only(left: 4, right: 8)),
+            h(
+              'TOTAL',
+              color: _ink,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+            ),
           ],
         ),
       ),
@@ -1808,34 +1796,48 @@ class _RevenueSummary extends StatelessWidget {
               ),
             ),
             _vSep(),
-            _cell('${data.footFall}',
-                color: _muted, align: TextAlign.center, flex: 2),
+            _cell(
+              '${data.footFall}',
+              color: _muted,
+              align: TextAlign.center,
+              flex: 2,
+            ),
             _vSep(),
-            _cell(_rupee(data.cash),
-                color: _amt(_cash, data.cash),
-                weight: data.cash == 0 ? FontWeight.w600 : FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(data.cash),
+              color: _amt(_cash, data.cash),
+              weight: data.cash == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(data.online),
-                color: _amt(_online, data.online),
-                weight: data.online == 0 ? FontWeight.w600 : FontWeight.w700,
-                flex: 5),
+            _cell(
+              _rupee(data.online),
+              color: _amt(_online, data.online),
+              weight: data.online == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 5,
+            ),
             _vSep(),
-            _cell(_rupee(data.discount),
-                color: _amt(_disc, data.discount),
-                weight: data.discount == 0 ? FontWeight.w600 : FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(data.discount),
+              color: _amt(_disc, data.discount),
+              weight: data.discount == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(data.due),
-                color: _amt(_due, data.due),
-                weight: data.due == 0 ? FontWeight.w600 : FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(data.due),
+              color: _amt(_due, data.due),
+              weight: data.due == 0 ? FontWeight.w600 : FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(data.total),
-                color: _ink,
-                weight: FontWeight.w700,
-                flex: 5,
-                padding: const EdgeInsets.only(left: 4, right: 8)),
+            _cell(
+              _rupee(data.total),
+              color: _ink,
+              weight: FontWeight.w700,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+            ),
           ],
         ),
       ),
@@ -1860,48 +1862,58 @@ class _RevenueSummary extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _cell('Total',
-                color: _ink,
-                weight: FontWeight.w700,
-                align: TextAlign.left,
-                flex: 5,
-                padding: const EdgeInsets.only(left: 8, right: 4)),
+            _cell(
+              'Total',
+              color: _ink,
+              weight: FontWeight.w700,
+              align: TextAlign.left,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+            ),
             _vSep(),
-            _cell('$footfall',
-                color: _ink.withValues(alpha: 0.9),
-                weight: FontWeight.w700,
-                align: TextAlign.center,
-                flex: 2),
+            _cell(
+              '$footfall',
+              color: _ink.withValues(alpha: 0.9),
+              weight: FontWeight.w700,
+              align: TextAlign.center,
+              flex: 2,
+            ),
             _vSep(),
-            _cell(_rupee(cash),
-                color: cash == 0
-                    ? _cash.withValues(alpha: 0.65)
-                    : _cash,
-                weight: FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(cash),
+              color: cash == 0 ? _cash.withValues(alpha: 0.65) : _cash,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(online),
-                color: _online,
-                weight: FontWeight.w700,
-                flex: 5),
+            _cell(
+              _rupee(online),
+              color: _online,
+              weight: FontWeight.w700,
+              flex: 5,
+            ),
             _vSep(),
-            _cell(_rupee(discount),
-                color: discount == 0
-                    ? _disc.withValues(alpha: 0.65)
-                    : _disc,
-                weight: FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(discount),
+              color: discount == 0 ? _disc.withValues(alpha: 0.65) : _disc,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(due),
-                color: due == 0 ? _due.withValues(alpha: 0.65) : _due,
-                weight: FontWeight.w700,
-                flex: 4),
+            _cell(
+              _rupee(due),
+              color: due == 0 ? _due.withValues(alpha: 0.65) : _due,
+              weight: FontWeight.w700,
+              flex: 4,
+            ),
             _vSep(),
-            _cell(_rupee(total),
-                color: _ink,
-                weight: FontWeight.w700,
-                flex: 5,
-                padding: const EdgeInsets.only(left: 4, right: 8)),
+            _cell(
+              _rupee(total),
+              color: _ink,
+              weight: FontWeight.w700,
+              flex: 5,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+            ),
           ],
         ),
       ),
@@ -2033,10 +2045,7 @@ class _CompactStatCard extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Colors.white,
-            data.tint.withValues(alpha: 0.4),
-          ],
+          colors: [Colors.white, data.tint.withValues(alpha: 0.4)],
         ),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: data.accent.withValues(alpha: 0.16)),
@@ -2060,9 +2069,7 @@ class _CompactStatCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: data.tint,
                 borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: data.accent.withValues(alpha: 0.14),
-                ),
+                border: Border.all(color: data.accent.withValues(alpha: 0.14)),
               ),
               child: Icon(data.icon, size: 9, color: data.accent),
             ),
@@ -2311,6 +2318,10 @@ class _WalkinPatientCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = patient;
+    final referralLabel = [
+      if (p.referredCustomer.trim().isNotEmpty) p.referredCustomer.trim(),
+      if (p.referredDoctor.trim().isNotEmpty) p.referredDoctor.trim(),
+    ].join(' • ');
 
     return Container(
       decoration: BoxDecoration(
@@ -2734,19 +2745,43 @@ class _WalkinPatientCard extends StatelessWidget {
                                       color: OpColors.blue,
                                     ),
                                   ),
-                                  if (p.referredCustomer.isNotEmpty)
-                                    TextSpan(
-                                      text: ' | ${p.referredCustomer}',
-                                      style: portalText(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: OpColors.muted,
-                                      ),
-                                    ),
                                 ],
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (referralLabel.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.share_rounded,
+                            size: 11,
+                            color: OpColors.blue,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            'Referred by: ',
+                            style: portalText(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: OpColors.muted,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              referralLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: portalText(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: OpColors.blue,
+                              ),
                             ),
                           ),
                         ],
@@ -2770,10 +2805,8 @@ class _WalkinPatientCard extends StatelessWidget {
               if (!p.isLabBilling) ...[
                 const SizedBox(width: 3),
                 _RxActionIcon(
-                  onTap: () => showOpPrescriptionSheet(
-                    context: context,
-                    patient: p,
-                  ),
+                  onTap: () =>
+                      showOpPrescriptionSheet(context: context, patient: p),
                 ),
               ],
               if (!clinicOnly) ...[
@@ -2820,8 +2853,9 @@ class _WalkinTypePill extends StatelessWidget {
     final isNew = rType.trim().toUpperCase().startsWith('N');
     final color = isNew ? const Color(0xFF047857) : OpColors.orange;
     final bg = isNew ? const Color(0xFFECFDF5) : OpColors.orangeTint;
-    final border =
-        isNew ? const Color(0xFFBBF7D0) : OpColors.orange.withValues(alpha: 0.28);
+    final border = isNew
+        ? const Color(0xFFBBF7D0)
+        : OpColors.orange.withValues(alpha: 0.28);
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -2949,10 +2983,7 @@ class _BookingStatusPill extends StatelessWidget {
 }
 
 class _CategoryPayStatusChip extends StatelessWidget {
-  const _CategoryPayStatusChip({
-    required this.label,
-    required this.status,
-  });
+  const _CategoryPayStatusChip({required this.label, required this.status});
 
   final String label;
   final String status;
@@ -3069,10 +3100,7 @@ class _PayStatusChip extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: BoxDecoration(
-              color: dotColor,
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 4),
           Text(
@@ -3347,20 +3375,17 @@ class _RxActionIcon extends StatelessWidget {
 }
 
 class _PrintBillActionIcon extends StatelessWidget {
-  const _PrintBillActionIcon({
-    required this.onTap,
-    required this.hasInvoice,
-  });
+  const _PrintBillActionIcon({required this.onTap, required this.hasInvoice});
 
   final VoidCallback onTap;
   final bool hasInvoice;
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        hasInvoice ? const Color(0xFF1D4ED8) : const Color(0xFF059669);
-    final bg =
-        hasInvoice ? const Color(0xFFDBEAFE) : const Color(0xFFECFDF5);
+    final color = hasInvoice
+        ? const Color(0xFF1D4ED8)
+        : const Color(0xFF059669);
+    final bg = hasInvoice ? const Color(0xFFDBEAFE) : const Color(0xFFECFDF5);
     return GestureDetector(
       onTap: onTap,
       child: Container(

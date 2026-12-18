@@ -76,32 +76,46 @@ class AttendanceRecordModel {
 
 class AttendanceStatsModel {
   const AttendanceStatsModel({
-    required this.totalRecords,
-    required this.onsiteDays,
-    required this.checkedIn,
+    required this.totalWorkingDays,
     required this.fullDays,
+    required this.halfDays,
+    required this.singlePunch,
+    required this.absent,
+    required this.weekOff,
+    required this.compOff,
+    required this.weekOffWorked,
     required this.otHours,
     required this.otHoursFormatted,
-    required this.claimedOT,
+    required this.otDays,
   });
 
-  final int totalRecords;
-  final int onsiteDays;
-  final int checkedIn;
+  final int totalWorkingDays;
   final int fullDays;
+  final int halfDays;
+  final int singlePunch;
+  final int absent;
+  final int weekOff;
+  final int compOff;
+  final int weekOffWorked;
   final double otHours;
   final String otHoursFormatted;
-  final int claimedOT;
+  final int otDays;
 
   factory AttendanceStatsModel.fromJson(Map<String, dynamic> json) {
     return AttendanceStatsModel(
-      totalRecords: _asDouble(json['totalRecords']).round(),
-      onsiteDays: _asDouble(json['onsiteDays']).round(),
-      checkedIn: _asDouble(json['checkedIn']).round(),
+      totalWorkingDays: _asDouble(
+        json['totalWorkingDays'] ?? json['workingDays'] ?? json['totalRecords'],
+      ).round(),
       fullDays: _asDouble(json['fullDays']).round(),
-      otHours: _asDouble(json['otHours']),
+      halfDays: _asDouble(json['halfDays']).round(),
+      singlePunch: _asDouble(json['singlePunch']).round(),
+      absent: _asDouble(json['absent'] ?? json['absentDays']).round(),
+      weekOff: _asDouble(json['weekOff']).round(),
+      compOff: _asDouble(json['compOff']).round(),
+      weekOffWorked: _asDouble(json['weekOffWorked']).round(),
+      otHours: _asDouble(json['totalOtHours'] ?? json['otHours']),
       otHoursFormatted: json['otHoursFormatted']?.toString() ?? '',
-      claimedOT: _asDouble(json['claimedOT']).round(),
+      otDays: _asDouble(json['otDays']).round(),
     );
   }
 }

@@ -61,8 +61,7 @@ class _ItemRow {
   double get net =>
       (amountNum - discountAmt).clamp(0, double.infinity).toDouble();
 
-  double get dueNum =>
-      (net - paymentNum).clamp(0, double.infinity).toDouble();
+  double get dueNum => (net - paymentNum).clamp(0, double.infinity).toDouble();
 
   String _fmtAmt(double v) =>
       v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
@@ -77,8 +76,8 @@ class _ItemRow {
 
   void syncStatus() {
     if (paymentNum > net) payment = _fmtAmt(net);
-    final hasMode = payType.trim().isNotEmpty &&
-        payType.trim().toLowerCase() != 'n/a';
+    final hasMode =
+        payType.trim().isNotEmpty && payType.trim().toLowerCase() != 'n/a';
     if (!hasMode || net <= 0 || paymentNum <= 0) {
       status = 'Due';
       return;
@@ -92,19 +91,47 @@ class _ItemRow {
   }
 
   Map<String, dynamic> toPayload(String category) => {
-        'serviceId': serviceId,
-        'name': name,
-        'price': amountNum,
-        'discount': discountNum,
-        'discountType': discType,
-        'paidAmount': paymentNum,
-        'dueAmount': dueNum,
-        'description': '',
-        'category': category,
-        'paymentMode': payType,
-        'paymentStatus': status,
-        'transactionId': txnId,
-      };
+    'serviceId': serviceId,
+    'name': name,
+    'price': amountNum,
+    'discount': discountNum,
+    'discountType': discType,
+    'paidAmount': paymentNum,
+    'dueAmount': dueNum,
+    'description': '',
+    'category': category,
+    'paymentMode': payType,
+    'paymentStatus': status,
+    'transactionId': txnId,
+  };
+
+  _ItemRow paymentPortion({
+    required double amount,
+    required String paymentMode,
+    required String transactionId,
+    required bool keepOriginalPaymentDetails,
+  }) => _ItemRow(
+    name: name,
+    amount: _fmtAmt(amount),
+    discount: '0',
+    discType: '₹',
+    payment: _fmtAmt(amount),
+    payType: keepOriginalPaymentDetails ? payType : paymentMode,
+    status: 'Paid',
+    txnId: keepOriginalPaymentDetails ? txnId : transactionId,
+    serviceId: serviceId,
+    wasPaid: wasPaid,
+  );
+}
+
+class _ClearDueChoice {
+  const _ClearDueChoice({
+    required this.paymentMode,
+    required this.transactionId,
+  });
+
+  final String paymentMode;
+  final String transactionId;
 }
 
 class OpAmountItemsSheet extends StatefulWidget {
@@ -144,40 +171,40 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
   bool get _isAdmin => AuthSession.currentEmployee?.isAdmin ?? false;
 
   String get _title => switch (widget.kind) {
-        OpAmountItemKind.clinic => 'Clinic Services',
-        OpAmountItemKind.lab => 'Lab Items',
-        OpAmountItemKind.pharmacy => 'Pharmacy Items',
-      };
+    OpAmountItemKind.clinic => 'Clinic Services',
+    OpAmountItemKind.lab => 'Lab Items',
+    OpAmountItemKind.pharmacy => 'Pharmacy Items',
+  };
 
   String get _addSectionTitle => switch (widget.kind) {
-        OpAmountItemKind.clinic => '+ ADD NEW SERVICE',
-        OpAmountItemKind.lab => '+ ADD NEW LAB AMOUNT',
-        OpAmountItemKind.pharmacy => '+ ADD NEW MEDICINE AMOUNT',
-      };
+    OpAmountItemKind.clinic => '+ ADD NEW SERVICE',
+    OpAmountItemKind.lab => '+ ADD NEW LAB AMOUNT',
+    OpAmountItemKind.pharmacy => '+ ADD NEW MEDICINE AMOUNT',
+  };
 
   String get _saveLabel => switch (widget.kind) {
-        OpAmountItemKind.clinic => 'Save Clinic',
-        OpAmountItemKind.lab => 'Save Lab',
-        OpAmountItemKind.pharmacy => 'Save Pharmacy',
-      };
+    OpAmountItemKind.clinic => 'Save Clinic',
+    OpAmountItemKind.lab => 'Save Lab',
+    OpAmountItemKind.pharmacy => 'Save Pharmacy',
+  };
 
   IconData get _icon => switch (widget.kind) {
-        OpAmountItemKind.clinic => Icons.local_hospital_outlined,
-        OpAmountItemKind.lab => Icons.science_outlined,
-        OpAmountItemKind.pharmacy => Icons.medication_outlined,
-      };
+    OpAmountItemKind.clinic => Icons.local_hospital_outlined,
+    OpAmountItemKind.lab => Icons.science_outlined,
+    OpAmountItemKind.pharmacy => Icons.medication_outlined,
+  };
 
   Color get _accent => switch (widget.kind) {
-        OpAmountItemKind.clinic => OpColors.blue,
-        OpAmountItemKind.lab => OpColors.purple,
-        OpAmountItemKind.pharmacy => OpColors.green,
-      };
+    OpAmountItemKind.clinic => OpColors.blue,
+    OpAmountItemKind.lab => OpColors.purple,
+    OpAmountItemKind.pharmacy => OpColors.green,
+  };
 
   String get _category => switch (widget.kind) {
-        OpAmountItemKind.clinic => 'clinic',
-        OpAmountItemKind.lab => 'lab',
-        OpAmountItemKind.pharmacy => 'pharmacy',
-      };
+    OpAmountItemKind.clinic => 'clinic',
+    OpAmountItemKind.lab => 'lab',
+    OpAmountItemKind.pharmacy => 'pharmacy',
+  };
 
   @override
   void initState() {
@@ -263,20 +290,21 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
     final b = widget.patient.bookingData;
     final List raw = switch (widget.kind) {
       OpAmountItemKind.clinic => () {
-          final services = b['services'] ?? b['serviceItems'];
-          if (services is! List) return <dynamic>[];
-          return services.where((s) {
-            if (s is! Map) return false;
-            final cat = (s['category'] ?? '').toString().toLowerCase();
-            if (cat == 'lab' || cat == 'pharmacy') return false;
-            return true;
-          }).toList();
-        }(),
+        final services = b['services'] ?? b['serviceItems'];
+        if (services is! List) return <dynamic>[];
+        return services.where((s) {
+          if (s is! Map) return false;
+          final cat = (s['category'] ?? '').toString().toLowerCase();
+          if (cat == 'lab' || cat == 'pharmacy') return false;
+          return true;
+        }).toList();
+      }(),
       OpAmountItemKind.lab =>
         b['labItems'] is List ? List.from(b['labItems'] as List) : <dynamic>[],
-      OpAmountItemKind.pharmacy => b['medicineItems'] is List
-          ? List.from(b['medicineItems'] as List)
-          : <dynamic>[],
+      OpAmountItemKind.pharmacy =>
+        b['medicineItems'] is List
+            ? List.from(b['medicineItems'] as List)
+            : <dynamic>[],
     };
 
     if (raw.isEmpty) {
@@ -306,8 +334,9 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
     }
 
     final bookDisc = double.tryParse('${b['discount'] ?? 0}') ?? 0;
-    final bookDiscType =
-        (b['discountType'] ?? '₹').toString().contains('%') ? '%' : '₹';
+    final bookDiscType = (b['discountType'] ?? '₹').toString().contains('%')
+        ? '%'
+        : '₹';
     final maps = <Map<String, dynamic>>[
       for (final r in raw)
         if (r is Map) Map<String, dynamic>.from(r),
@@ -315,7 +344,8 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
     final anyItemDisc = maps.any(
       (s) => (double.tryParse('${s['discount'] ?? 0}') ?? 0) > 0,
     );
-    final distributeBookDisc = widget.kind == OpAmountItemKind.clinic &&
+    final distributeBookDisc =
+        widget.kind == OpAmountItemKind.clinic &&
         bookDisc > 0 &&
         !anyItemDisc &&
         maps.isNotEmpty;
@@ -323,9 +353,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
         .map((s) => double.tryParse('${s['price'] ?? 0}') ?? 0)
         .toList();
     final sumPrice = prices.fold<double>(0, (a, p) => a + p);
-    var remainingBookDisc = bookDiscType == '%'
-        ? 0.0
-        : bookDisc;
+    var remainingBookDisc = bookDiscType == '%' ? 0.0 : bookDisc;
 
     return [
       for (var i = 0; i < maps.length; i++)
@@ -333,8 +361,9 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
           final s = maps[i];
           final price = prices[i];
           var discount = double.tryParse('${s['discount'] ?? 0}') ?? 0;
-          var dType =
-              (s['discountType'] ?? '₹').toString().contains('%') ? '%' : '₹';
+          var dType = (s['discountType'] ?? '₹').toString().contains('%')
+              ? '%'
+              : '₹';
           if (distributeBookDisc && sumPrice > 0) {
             if (bookDiscType == '%') {
               discount = bookDisc;
@@ -349,17 +378,19 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
               dType = '₹';
             }
           }
-          final discAmt =
-              dType == '%' ? price * discount / 100 : discount;
-          final net =
-              (price - discAmt).clamp(0, double.infinity).toDouble();
+          final discAmt = dType == '%' ? price * discount / 100 : discount;
+          final net = (price - discAmt).clamp(0, double.infinity).toDouble();
           var paid = double.tryParse('${s['paidAmount'] ?? 0}') ?? 0;
           final ps = (s['paymentStatus'] ?? '').toString();
           final wasPaid = ps.toLowerCase() == 'paid';
           if (wasPaid && paid <= 0) paid = net;
           final row = _ItemRow(
             name: (s['name'] ?? '').toString().trim().isEmpty
-                ? '${widget.kind == OpAmountItemKind.lab ? 'Lab Test' : widget.kind == OpAmountItemKind.pharmacy ? 'Medicine' : 'Service'} ${i + 1}'
+                ? '${widget.kind == OpAmountItemKind.lab
+                      ? 'Lab Test'
+                      : widget.kind == OpAmountItemKind.pharmacy
+                      ? 'Medicine'
+                      : 'Service'} ${i + 1}'
                 : (s['name'] ?? '').toString(),
             amount: price == price.roundToDouble()
                 ? '${price.toInt()}'
@@ -368,18 +399,16 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                 ? '${discount.toInt()}'
                 : '$discount',
             discType: dType,
-            payment: paid == paid.roundToDouble()
-                ? '${paid.toInt()}'
-                : '$paid',
+            payment: paid == paid.roundToDouble() ? '${paid.toInt()}' : '$paid',
             payType: (s['paymentMode'] ?? '').toString() == 'N/A'
                 ? ''
                 : (s['paymentMode'] ?? '').toString(),
             status: ps.isEmpty
                 ? (paid >= net - 0.01 && paid > 0
-                    ? 'Paid'
-                    : paid > 0
-                        ? 'Partial'
-                        : 'Due')
+                      ? 'Paid'
+                      : paid > 0
+                      ? 'Partial'
+                      : 'Due')
                 : ps,
             txnId: (s['transactionId'] ?? '').toString(),
             serviceId: (s['serviceId'] ?? s['_id'] ?? '').toString(),
@@ -411,17 +440,21 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
     });
   }
 
-  Future<void> _addItem() async {
+  Future<void> _addItem({
+    String? fixedAmount,
+    bool isHomeCollection = false,
+  }) async {
     if (_isClinic) {
       await _addClinicItem();
       return;
     }
-    final v = _addAmount.text.trim();
+    final v = (fixedAmount ?? _addAmount.text).trim();
     if (v.isEmpty) return;
     final n = double.tryParse(v);
     if (n == null || n < 0) return;
     final fallbackName = switch (widget.kind) {
-      OpAmountItemKind.lab => 'Lab Test ${_items.length + 1}',
+      OpAmountItemKind.lab =>
+        isHomeCollection ? 'Home Collection' : 'Lab Test ${_items.length + 1}',
       OpAmountItemKind.pharmacy => 'Medicine ${_items.length + 1}',
       _ => 'Item ${_items.length + 1}',
     };
@@ -434,9 +467,18 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
       );
       row.syncStatus();
       _items.add(row);
-      _addAmount.clear();
+      if (fixedAmount == null) _addAmount.clear();
     });
     _jumpToAddedItem();
+  }
+
+  Future<void> _pickHomeCollectionAmount() async {
+    final amount = await showDialog<String>(
+      context: context,
+      builder: (_) => const _HomeCollectionDialog(),
+    );
+    if (amount == null || !mounted) return;
+    await _addItem(fixedAmount: amount, isHomeCollection: true);
   }
 
   Future<void> _addClinicItem() async {
@@ -493,11 +535,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
         _catalog = [..._catalog, svc];
         _adding = false;
       });
-      _commitClinicRow(
-        name: svc.name,
-        amount: priceText,
-        serviceId: svc.id,
-      );
+      _commitClinicRow(name: svc.name, amount: priceText, serviceId: svc.id);
     } catch (e) {
       if (!mounted) return;
       setState(() => _adding = false);
@@ -514,6 +552,58 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
 
   String _rupee(double v) =>
       '₹${v.toStringAsFixed(v.truncateToDouble() == v ? 0 : 2)}';
+
+  Future<void> _clearDue() async {
+    if (_totalDue <= 0.01 || _saving) return;
+    final choice = await showDialog<_ClearDueChoice>(
+      context: context,
+      builder: (context) =>
+          _ClearDueDialog(title: _title, dueAmount: _totalDue, accent: _accent),
+    );
+    if (choice == null || !mounted) return;
+
+    setState(() {
+      final cleared = <_ItemRow>[];
+      for (final item in _items) {
+        final due = item.dueNum;
+        if (due <= 0.01) {
+          cleared.add(item);
+          continue;
+        }
+
+        // Keep the original receipt separate. This makes a partial ₹500 Lab
+        // payment of ₹200 Cash + ₹300 Online display as two paid records.
+        if (item.paymentNum > 0.01) {
+          cleared.add(
+            item.paymentPortion(
+              amount: item.paymentNum,
+              paymentMode: choice.paymentMode,
+              transactionId: choice.transactionId,
+              keepOriginalPaymentDetails: true,
+            ),
+          );
+          cleared.add(
+            item.paymentPortion(
+              amount: due,
+              paymentMode: choice.paymentMode,
+              transactionId: choice.transactionId,
+              keepOriginalPaymentDetails: false,
+            ),
+          );
+        } else {
+          item.payment = item._fmtAmt(item.net);
+          item.payType = choice.paymentMode;
+          item.txnId = choice.transactionId;
+          item.syncStatus();
+          cleared.add(item);
+        }
+      }
+      _items
+        ..clear()
+        ..addAll(cleared);
+    });
+    _toast('Due cleared via ${choice.paymentMode}. Tap Save to update.');
+  }
 
   Future<void> _save() async {
     for (var i = 0; i < _items.length; i++) {
@@ -560,15 +650,15 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
 
       final oldLab = booking['labItems'] is List
           ? (booking['labItems'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
           : <Map<String, dynamic>>[];
       final oldMed = booking['medicineItems'] is List
           ? (booking['medicineItems'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
           : <Map<String, dynamic>>[];
 
       if (widget.kind == OpAmountItemKind.clinic) {
@@ -605,31 +695,33 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
           'paidAmount': widget.kind == OpAmountItemKind.clinic
               ? categoryPaid
               : (double.tryParse(
-                      '${(oldCat['clinic'] is Map ? oldCat['clinic']['paidAmount'] : 0) ?? 0}') ??
-                  0),
+                      '${(oldCat['clinic'] is Map ? oldCat['clinic']['paidAmount'] : 0) ?? 0}',
+                    ) ??
+                    0),
         },
         'lab': {
           'paidAmount': widget.kind == OpAmountItemKind.lab
               ? categoryPaid
               : (double.tryParse(
-                      '${(oldCat['lab'] is Map ? oldCat['lab']['paidAmount'] : 0) ?? 0}') ??
-                  0),
+                      '${(oldCat['lab'] is Map ? oldCat['lab']['paidAmount'] : 0) ?? 0}',
+                    ) ??
+                    0),
         },
         'pharmacy': {
           'paidAmount': widget.kind == OpAmountItemKind.pharmacy
               ? categoryPaid
               : (double.tryParse(
-                      '${(oldCat['pharmacy'] is Map ? oldCat['pharmacy']['paidAmount'] : 0) ?? 0}') ??
-                  0),
+                      '${(oldCat['pharmacy'] is Map ? oldCat['pharmacy']['paidAmount'] : 0) ?? 0}',
+                    ) ??
+                    0),
         },
       };
 
-      final clinicPaid =
-          (categoryPayment['clinic']!['paidAmount'] as num).toDouble();
-      final labPaid =
-          (categoryPayment['lab']!['paidAmount'] as num).toDouble();
-      final pharmPaid =
-          (categoryPayment['pharmacy']!['paidAmount'] as num).toDouble();
+      final clinicPaid = (categoryPayment['clinic']!['paidAmount'] as num)
+          .toDouble();
+      final labPaid = (categoryPayment['lab']!['paidAmount'] as num).toDouble();
+      final pharmPaid = (categoryPayment['pharmacy']!['paidAmount'] as num)
+          .toDouble();
       final totalPaid = clinicPaid + labPaid + pharmPaid;
 
       double servicesSub = 0;
@@ -652,10 +744,9 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
       final discAmt = !keepBookDisc
           ? 0.0
           : (bookDiscType.contains('%')
-              ? subtotal * bookDiscRaw / 100
-              : bookDiscRaw);
-      final payable =
-          (subtotal - discAmt).clamp(0, double.infinity).toDouble();
+                ? subtotal * bookDiscRaw / 100
+                : bookDiscRaw);
+      final payable = (subtotal - discAmt).clamp(0, double.infinity).toDouble();
       // Due = sum of item dues (React getBookingPaidInfo), not payable - paid alone
       double itemDueSum = 0;
       for (final s in [...services, ...labItems, ...medicineItems]) {
@@ -676,10 +767,10 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
       final payStatus = payable <= 0
           ? 'Due'
           : balance <= 0.01 && totalPaid > 0
-              ? 'Paid'
-              : totalPaid > 0
-                  ? 'Partial'
-                  : 'Due';
+          ? 'Paid'
+          : totalPaid > 0
+          ? 'Partial'
+          : 'Due';
 
       final payload = <String, dynamic>{
         ...booking,
@@ -720,13 +811,14 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
       final updatedData = Map<String, dynamic>.from(booking)
         ..addAll(payload)
         ..['_id'] = bookingId;
-      final updated = OpWalkinPatientUi.fromJson(
-        updatedData,
-        index: widget.patient.index,
-      ).copyWith(
-        invoiceUrl: widget.patient.invoiceUrl,
-        prescriptionUrl: widget.patient.prescriptionUrl,
-      );
+      final updated =
+          OpWalkinPatientUi.fromJson(
+            updatedData,
+            index: widget.patient.index,
+          ).copyWith(
+            invoiceUrl: widget.patient.invoiceUrl,
+            prescriptionUrl: widget.patient.prescriptionUrl,
+          );
 
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context, updated);
@@ -736,10 +828,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
           backgroundColor: OpColors.primary,
           content: Text(
             '$_title updated (${_items.length})',
-            style: portalText(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-            ),
+            style: portalText(color: Colors.white, fontWeight: FontWeight.w600),
           ),
         ),
       );
@@ -770,8 +859,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final screenH = MediaQuery.sizeOf(context).height;
-    final maxH =
-        (screenH * 0.90 - bottomInset).clamp(280.0, screenH * 0.90);
+    final maxH = (screenH * 0.90 - bottomInset).clamp(280.0, screenH * 0.90);
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -989,20 +1077,20 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                       ),
                                     )
                                   : (_addName.text.isNotEmpty
-                                      ? IconButton(
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 18,
-                                            color: Color(0xFF94A3B8),
-                                          ),
-                                          onPressed: () {
-                                            _addName.clear();
-                                            _addAmount.clear();
-                                            _pendingServiceId = '';
-                                            _onClinicSearchChanged('');
-                                          },
-                                        )
-                                      : null),
+                                        ? IconButton(
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 18,
+                                              color: Color(0xFF94A3B8),
+                                            ),
+                                            onPressed: () {
+                                              _addName.clear();
+                                              _addAmount.clear();
+                                              _pendingServiceId = '';
+                                              _onClinicSearchChanged('');
+                                            },
+                                          )
+                                        : null),
                               filled: true,
                               fillColor: const Color(0xFFF9FAFC),
                               isDense: true,
@@ -1045,9 +1133,11 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  for (var i = 0;
-                                      i < _suggestions.length;
-                                      i++) ...[
+                                  for (
+                                    var i = 0;
+                                    i < _suggestions.length;
+                                    i++
+                                  ) ...[
                                     if (i > 0)
                                       const Divider(
                                         height: 1,
@@ -1067,8 +1157,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                           child: Row(
                                             children: [
                                               const Icon(
-                                                Icons
-                                                    .medical_services_outlined,
+                                                Icons.medical_services_outlined,
                                                 size: 16,
                                                 color: OpColors.blue,
                                               ),
@@ -1081,8 +1170,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                                       TextOverflow.ellipsis,
                                                   style: portalText(
                                                     fontSize: 13,
-                                                    fontWeight:
-                                                        FontWeight.w700,
+                                                    fontWeight: FontWeight.w700,
                                                     color: OpColors.heading,
                                                   ),
                                                 ),
@@ -1091,8 +1179,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                                 '₹${_suggestions[i].price}',
                                                 style: portalText(
                                                   fontSize: 12.5,
-                                                  fontWeight:
-                                                      FontWeight.w800,
+                                                  fontWeight: FontWeight.w800,
                                                   color: OpColors.green,
                                                 ),
                                               ),
@@ -1114,8 +1201,8 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                   controller: _addAmount,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                                        decimal: true,
+                                      ),
                                   inputFormatters: [
                                     FilteringTextInputFormatter.allow(
                                       RegExp(r'[\d.]'),
@@ -1135,8 +1222,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                     filled: true,
                                     fillColor: const Color(0xFFF9FAFC),
                                     isDense: true,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(
+                                    contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                       vertical: 12,
                                     ),
@@ -1217,8 +1303,8 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                   controller: _addAmount,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                                        decimal: true,
+                                      ),
                                   inputFormatters: [
                                     FilteringTextInputFormatter.allow(
                                       RegExp(r'[\d.]'),
@@ -1238,8 +1324,7 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                     filled: true,
                                     fillColor: const Color(0xFFF9FAFC),
                                     isDense: true,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(
+                                    contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                       vertical: 12,
                                     ),
@@ -1299,6 +1384,40 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                                   ),
                                 ),
                               ),
+                              if (widget.kind == OpAmountItemKind.lab) ...[
+                                const SizedBox(width: 8),
+                                Tooltip(
+                                  message: 'Home Collection',
+                                  child: Material(
+                                    color: const Color(0xFFF5F3FF),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: InkWell(
+                                      onTap: _saving
+                                          ? null
+                                          : _pickHomeCollectionAmount,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        height: 44,
+                                        width: 46,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFFC4B5FD),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.home_work_outlined,
+                                          color: OpColors.purple,
+                                          size: 19,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ],
@@ -1412,48 +1531,468 @@ class _OpAmountItemsSheetState extends State<OpAmountItemsSheet> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      onPressed: _saving ? null : _save,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _navy,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+                  Row(
+                    children: [
+                      if (_totalDue > 0.01) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _saving ? null : _clearDue,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFDC2626),
+                              side: const BorderSide(color: Color(0xFFFCA5A5)),
+                              minimumSize: const Size(0, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                            )
-                          : const Icon(
-                              Icons.check_circle_outline_rounded,
+                            ),
+                            icon: const Icon(
+                              Icons.account_balance_wallet_outlined,
                               size: 18,
                             ),
-                      label: Text(
-                        _saving
-                            ? 'Saving...'
-                            : '$_saveLabel (${_items.length})',
-                        style: portalText(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                            label: Text(
+                              'Clear Due',
+                              style: portalText(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        flex: _totalDue > 0.01 ? 2 : 1,
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            onPressed: _saving ? null : _save,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _navy,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: _saving
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              _saving
+                                  ? 'Saving...'
+                                  : '$_saveLabel (${_items.length})',
+                              style: portalText(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeCollectionDialog extends StatelessWidget {
+  const _HomeCollectionDialog();
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F3FF),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(
+                  Icons.home_work_outlined,
+                  color: OpColors.purple,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Home Collection',
+                  style: portalText(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF312E81),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close_rounded, color: Color(0xFF94A3B8)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Select a collection charge. You can edit the amount in the Lab item afterwards.',
+            style: portalText(
+              fontSize: 12.5,
+              height: 1.35,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 18),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 2.35,
+            children: [150, 200, 300, 400]
+                .map(
+                  (amount) => OutlinedButton(
+                    onPressed: () => Navigator.pop(context, '$amount'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: OpColors.purple,
+                      backgroundColor: const Color(0xFFFAF8FF),
+                      side: const BorderSide(color: Color(0xFFC4B5FD)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      '₹$amount',
+                      style: portalText(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ClearDueDialog extends StatefulWidget {
+  const _ClearDueDialog({
+    required this.title,
+    required this.dueAmount,
+    required this.accent,
+  });
+
+  final String title;
+  final double dueAmount;
+  final Color accent;
+
+  @override
+  State<_ClearDueDialog> createState() => _ClearDueDialogState();
+}
+
+class _PaymentModeOption extends StatelessWidget {
+  const _PaymentModeOption({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: selected ? const Color(0xFFECFDF5) : const Color(0xFFF8FAFC),
+    borderRadius: BorderRadius.circular(11),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(11),
+      child: Container(
+        height: 68,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: selected ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected
+                  ? const Color(0xFF059669)
+                  : const Color(0xFF64748B),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: portalText(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: selected
+                    ? const Color(0xFF047857)
+                    : const Color(0xFF475569),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ClearDueDialogState extends State<_ClearDueDialog> {
+  final _transactionId = TextEditingController();
+  String _paymentMode = 'Cash';
+
+  bool get _needsTransaction =>
+      _paymentMode == 'Online' ||
+      _paymentMode == 'Card' ||
+      _paymentMode == 'UPI';
+
+  String _money(double value) =>
+      '₹${value == value.roundToDouble() ? value.toInt() : value.toStringAsFixed(2)}';
+
+  @override
+  void dispose() {
+    _transactionId.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, minHeight: 440),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: widget.accent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.account_balance_wallet_outlined,
+                      color: Colors.white,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Clear Due Payment',
+                          style: portalText(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.title,
+                          style: portalText(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 26),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF5F5),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Total Due Amount',
+                      style: portalText(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF991B1B),
+                      ),
+                    ),
+                    Text(
+                      _money(widget.dueAmount),
+                      style: portalText(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFFDC2626),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'SELECT PAYMENT TYPE',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF475569),
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 7),
+              DropdownButtonFormField<String>(
+                initialValue: _paymentMode,
+                isExpanded: true,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(
+                    Icons.payments_outlined,
+                    color: Color(0xFF059669),
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF10B981),
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+                items: const ['Cash', 'Online', 'Card', 'UPI']
+                    .map(
+                      (mode) => DropdownMenuItem(
+                        value: mode,
+                        child: Text(
+                          mode,
+                          style: portalText(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) =>
+                    setState(() => _paymentMode = value ?? 'Cash'),
+              ),
+              if (_needsTransaction) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'TRANSACTION ID',
+                  style: portalText(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF475569),
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                TextField(
+                  controller: _transactionId,
+                  decoration: InputDecoration(
+                    hintText: 'Enter transaction ID (optional)',
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 36),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(
+                    context,
+                    _ClearDueChoice(
+                      paymentMode: _paymentMode,
+                      transactionId: _transactionId.text.trim(),
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 18,
+                  ),
+                  label: const Text('Confirm & Clear'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1507,11 +2046,7 @@ class _SummaryCell extends StatelessWidget {
 class _SummaryDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 28,
-      color: const Color(0xFFE2E8F0),
-    );
+    return Container(width: 1, height: 28, color: const Color(0xFFE2E8F0));
   }
 }
 
@@ -1536,13 +2071,7 @@ class _ItemCard extends StatefulWidget {
 }
 
 class _ItemCardState extends State<_ItemCard> {
-  static const _payModes = [
-    'Cash',
-    'Online',
-    'Card',
-    'Wallet',
-    'Credit Card',
-  ];
+  static const _payModes = ['Cash', 'Online', 'Card', 'Wallet', 'Credit Card'];
 
   late final TextEditingController _amount;
   late final TextEditingController _discount;
@@ -1550,6 +2079,14 @@ class _ItemCardState extends State<_ItemCard> {
   late final TextEditingController _txn;
 
   _ItemRow get item => widget.item;
+
+  IconData _paymentIcon(String mode) => switch (mode) {
+    'Cash' => Icons.payments_outlined,
+    'Online' => Icons.language_rounded,
+    'Card' || 'Credit Card' => Icons.credit_card_rounded,
+    'Wallet' => Icons.account_balance_wallet_outlined,
+    _ => Icons.payments_outlined,
+  };
 
   @override
   void initState() {
@@ -1645,36 +2182,35 @@ class _ItemCardState extends State<_ItemCard> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Payment Type',
+                'Select payment type',
                 style: portalText(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: const Color(0xFF0F172A),
                 ),
               ),
+              const SizedBox(height: 3),
+              Text(
+                'Choose how this item was paid',
+                style: portalText(fontSize: 12, color: const Color(0xFF64748B)),
+              ),
               const SizedBox(height: 12),
-              for (final m in _payModes)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    m,
-                    style: portalText(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: item.payType == m
-                          ? OpColors.primary
-                          : const Color(0xFF0F172A),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in _payModes)
+                    SizedBox(
+                      width: (MediaQuery.sizeOf(ctx).width - 48) / 2,
+                      child: _PaymentModeOption(
+                        label: m,
+                        icon: _paymentIcon(m),
+                        selected: item.payType == m,
+                        onTap: () => Navigator.pop(ctx, m),
+                      ),
                     ),
-                  ),
-                  trailing: item.payType == m
-                      ? const Icon(
-                          Icons.check_circle_rounded,
-                          color: OpColors.primary,
-                          size: 20,
-                        )
-                      : null,
-                  onTap: () => Navigator.pop(ctx, m),
-                ),
+                ],
+              ),
             ],
           ),
         );
@@ -1683,6 +2219,10 @@ class _ItemCardState extends State<_ItemCard> {
     if (selected == null) return;
     setState(() {
       item.payType = selected;
+      if (item.paymentNum <= 0 && item.net > 0) {
+        item.payment = item._fmtAmt(item.net);
+        _applyPaymentText();
+      }
       item.syncStatus();
     });
     widget.onChanged();
@@ -1916,8 +2456,8 @@ class _ItemCardState extends State<_ItemCard> {
                                     color: locked
                                         ? const Color(0xFF94A3B8)
                                         : hasPay
-                                            ? const Color(0xFF0F172A)
-                                            : const Color(0xFF94A3B8),
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFF94A3B8),
                                   ),
                                 ),
                               ),
@@ -2071,15 +2611,15 @@ class _TypeChip extends StatelessWidget {
           color: !enabled
               ? const Color(0xFFF1F5F9)
               : selected
-                  ? OpColors.primary
-                  : const Color(0xFFF9FAFC),
+              ? OpColors.primary
+              : const Color(0xFFF9FAFC),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: !enabled
                 ? const Color(0xFFE2E8F0)
                 : selected
-                    ? OpColors.primary
-                    : const Color(0xFFE2E8F0),
+                ? OpColors.primary
+                : const Color(0xFFE2E8F0),
           ),
         ),
         child: Text(
@@ -2090,8 +2630,8 @@ class _TypeChip extends StatelessWidget {
             color: !enabled
                 ? const Color(0xFF94A3B8)
                 : selected
-                    ? Colors.white
-                    : const Color(0xFF0F172A),
+                ? Colors.white
+                : const Color(0xFF0F172A),
           ),
         ),
       ),
@@ -2168,13 +2708,12 @@ class _CtrlField extends StatelessWidget {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: portalText(
-            fontSize: 12.5,
-            color: const Color(0xFF64748B),
-          ),
+          hintStyle: portalText(fontSize: 12.5, color: const Color(0xFF64748B)),
           isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 10,
+          ),
           filled: true,
           fillColor: enabled
               ? const Color(0xFFF9FAFC)
@@ -2193,8 +2732,7 @@ class _CtrlField extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide:
-                const BorderSide(color: Color(0xFF231D46), width: 1.2),
+            borderSide: const BorderSide(color: Color(0xFF231D46), width: 1.2),
           ),
         ),
       ),

@@ -19,6 +19,7 @@ class ShiftCubit extends Cubit<ShiftState> {
       ShiftLoading(
         shift: keepExisting ? state.shift : null,
         stats: keepExisting ? state.stats : ShiftStatsUiModel.empty,
+        roster: keepExisting ? state.roster : ShiftRosterUiModel.empty,
         headerDate: keepExisting ? state.headerDate : '',
       ),
     );
@@ -36,6 +37,7 @@ class ShiftCubit extends Cubit<ShiftState> {
           'Employee ID missing. Please login again.',
           shift: keepExisting ? state.shift : null,
           stats: keepExisting ? state.stats : ShiftStatsUiModel.empty,
+          roster: keepExisting ? state.roster : ShiftRosterUiModel.empty,
           headerDate: keepExisting ? state.headerDate : '',
         ),
       );
@@ -49,7 +51,8 @@ class ShiftCubit extends Cubit<ShiftState> {
         ShiftLoaded(
           shift: ShiftUiMapper.toUi(shift),
           stats: ShiftUiMapper.toStats(shift),
-          headerDate: ShiftUiMapper.headerDateLabel(shift.assignedDate),
+          roster: ShiftUiMapper.toRoster(shift),
+          headerDate: ShiftUiMapper.headerDateLabel(DateTime.now()),
         ),
       );
     } on AttendanceFailure catch (e) {
@@ -59,6 +62,7 @@ class ShiftCubit extends Cubit<ShiftState> {
           e.message,
           shift: keepExisting ? state.shift : null,
           stats: keepExisting ? state.stats : ShiftStatsUiModel.empty,
+          roster: keepExisting ? state.roster : ShiftRosterUiModel.empty,
           headerDate: keepExisting ? state.headerDate : '',
         ),
       );
@@ -69,6 +73,7 @@ class ShiftCubit extends Cubit<ShiftState> {
           'Failed to load shift. Please try again.',
           shift: keepExisting ? state.shift : null,
           stats: keepExisting ? state.stats : ShiftStatsUiModel.empty,
+          roster: keepExisting ? state.roster : ShiftRosterUiModel.empty,
           headerDate: keepExisting ? state.headerDate : '',
         ),
       );

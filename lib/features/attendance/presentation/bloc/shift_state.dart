@@ -5,15 +5,17 @@ sealed class ShiftState extends Equatable {
   const ShiftState({
     this.shift,
     this.stats = ShiftStatsUiModel.empty,
+    this.roster = ShiftRosterUiModel.empty,
     this.headerDate = '',
   });
 
   final ShiftUiModel? shift;
   final ShiftStatsUiModel stats;
+  final ShiftRosterUiModel roster;
   final String headerDate;
 
   @override
-  List<Object?> get props => [shift, stats, headerDate];
+  List<Object?> get props => [shift, stats, roster, headerDate];
 }
 
 class ShiftInitial extends ShiftState {
@@ -21,13 +23,19 @@ class ShiftInitial extends ShiftState {
 }
 
 class ShiftLoading extends ShiftState {
-  const ShiftLoading({super.shift, super.stats, super.headerDate});
+  const ShiftLoading({
+    super.shift,
+    super.stats,
+    super.roster,
+    super.headerDate,
+  });
 }
 
 class ShiftLoaded extends ShiftState {
   const ShiftLoaded({
     required ShiftUiModel shift,
     required super.stats,
+    required super.roster,
     required super.headerDate,
   }) : super(shift: shift);
 }
@@ -37,6 +45,7 @@ class ShiftFailureState extends ShiftState {
     this.message, {
     super.shift,
     super.stats,
+    super.roster,
     super.headerDate,
   });
 

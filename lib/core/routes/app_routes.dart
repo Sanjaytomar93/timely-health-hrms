@@ -9,10 +9,12 @@ import 'package:timelay_health/features/admin/attendance/presentation/screens/to
 import 'package:timelay_health/features/admin/employees/presentation/screens/employee_list_screen.dart';
 import 'package:timelay_health/features/admin/expense/presentation/screens/admin_expense_management_screen.dart';
 import 'package:timelay_health/features/admin/other_expense/presentation/screens/admin_other_expense_screen.dart';
+import 'package:timelay_health/features/admin/ot_claims/presentation/screens/admin_ot_claims_screen.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/screens/admin_leave_requests_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/employee_payroll_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/payroll_overview_screen.dart';
 import 'package:timelay_health/features/admin/shift/presentation/screens/admin_shift_management_screen.dart';
+import 'package:timelay_health/features/admin/visits/presentation/screens/admin_visit_data_screen.dart';
 import 'package:timelay_health/features/auth/domain/entities/employee.dart';
 import 'package:timelay_health/features/auth/presentation/screens/forgot_password_screen.dart';
 import 'package:timelay_health/features/auth/presentation/screens/login_screen.dart';
@@ -20,7 +22,7 @@ import 'package:timelay_health/features/auth/presentation/screens/splash_screen.
 import 'package:timelay_health/features/camp/dashboard/presentation/screens/camp_management_shell.dart';
 import 'package:timelay_health/features/admin/dashboard/presentation/screens/admin_dashboard_screen.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
-import 'package:timelay_health/features/admin/digital_leads/presentation/screens/digital_leads_screen.dart';
+// import 'package:timelay_health/features/admin/digital_leads/presentation/screens/digital_leads_screen.dart';
 import 'package:timelay_health/features/admin/location_management/presentation/screens/location_management_screen.dart';
 import 'package:timelay_health/features/leaves/presentation/screens/leaves_screen.dart';
 import 'package:timelay_health/features/events/presentation/screens/admin_events_screen.dart';
@@ -90,13 +92,15 @@ abstract final class AppRoutes {
   static const absentToday = '/admin/absent-today';
   static const lateToday = '/admin/late-today';
   static const leaveList = '/admin/leave-list';
+  static const adminOtClaims = '/admin/ot-claims';
   static const payrollDashboard = '/admin/payroll-dashboard';
   static const employeePayroll = '/admin/employee-payroll';
   static const adminShift = '/admin/shift';
   static const adminExpense = '/admin/expense';
   static const adminOtherExpense = '/admin/other-expense';
+  static const adminVisitData = '/admin/visit-data';
   static const leaves = '/leaves';
-  static const digitalLeads = '/digital-leads';
+  // static const digitalLeads = '/digital-leads';
   static const locationManagement = '/admin/location-management';
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
@@ -204,6 +208,12 @@ abstract final class AppRoutes {
           settings: settings,
         );
 
+      case adminVisitData:
+        return MaterialPageRoute<void>(
+          builder: (_) => const AdminVisitDataScreen(),
+          settings: settings,
+        );
+
       case issues:
         return MaterialPageRoute<void>(
           builder: (_) => const IssuesScreen(),
@@ -263,11 +273,11 @@ abstract final class AppRoutes {
           settings: settings,
         );
 
-      case digitalLeads:
-        return MaterialPageRoute<void>(
-          builder: (_) => const DigitalLeadsScreen(),
-          settings: settings,
-        );
+      // case digitalLeads:
+      //   return MaterialPageRoute<void>(
+      //     builder: (_) => const DigitalLeadsScreen(),
+      //     settings: settings,
+      //   );
 
       case locationManagement:
         return MaterialPageRoute<void>(
@@ -392,6 +402,12 @@ abstract final class AppRoutes {
           settings: settings,
         );
 
+      case adminOtClaims:
+        return MaterialPageRoute<void>(
+          builder: (_) => const AdminOtClaimsScreen(),
+          settings: settings,
+        );
+
       case payrollDashboard:
         return MaterialPageRoute<void>(
           builder: (_) => const PayrollOverviewScreen(),
@@ -415,7 +431,10 @@ abstract final class AppRoutes {
     }
   }
 
-  static PageRouteBuilder<T> _fadeRoute<T>(Widget page, RouteSettings settings) {
+  static PageRouteBuilder<T> _fadeRoute<T>(
+    Widget page,
+    RouteSettings settings,
+  ) {
     return PageRouteBuilder<T>(
       settings: settings,
       pageBuilder: (_, animation, secondaryAnimation) => page,
@@ -443,7 +462,11 @@ abstract final class AppRoutes {
     );
   }
 
-  static Future<T?> push<T>(BuildContext context, String routeName, {Object? arguments}) {
+  static Future<T?> push<T>(
+    BuildContext context,
+    String routeName, {
+    Object? arguments,
+  }) {
     return Navigator.of(context).pushNamed<T>(routeName, arguments: arguments);
   }
 

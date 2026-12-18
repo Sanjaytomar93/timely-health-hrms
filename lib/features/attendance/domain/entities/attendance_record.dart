@@ -50,22 +50,30 @@ class AttendanceRecord {
 
 class AttendanceStats {
   const AttendanceStats({
-    required this.totalRecords,
-    required this.onsiteDays,
-    required this.checkedIn,
+    required this.totalWorkingDays,
     required this.fullDays,
+    required this.halfDays,
+    required this.singlePunch,
+    required this.absent,
+    required this.weekOff,
+    required this.compOff,
+    required this.weekOffWorked,
     required this.otHours,
     required this.otHoursFormatted,
-    required this.claimedOt,
+    required this.otDays,
   });
 
-  final int totalRecords;
-  final int onsiteDays;
-  final int checkedIn;
+  final int totalWorkingDays;
   final int fullDays;
+  final int halfDays;
+  final int singlePunch;
+  final int absent;
+  final int weekOff;
+  final int compOff;
+  final int weekOffWorked;
   final double otHours;
   final String otHoursFormatted;
-  final int claimedOt;
+  final int otDays;
 }
 
 class MyAttendanceResult {

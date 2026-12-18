@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
+import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/holidays/presentation/bloc/holidays_cubit.dart';
@@ -86,13 +88,16 @@ class _HolidayCalendarViewState extends State<_HolidayCalendarView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: PortalSystemUi.darkStatusBar,
+      child: Scaffold(
       key: _scaffoldKey,
       backgroundColor: PortalColors.background,
       drawer: const HomeSideDrawer(),
       drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
       body: PortalSafeArea(
         bottom: false,
+        statusBarColor: PortalColors.brand,
         child: Column(
           children: [
             _HolidayAppBar(
@@ -173,6 +178,7 @@ class _HolidayCalendarViewState extends State<_HolidayCalendarView> {
         currentIndex: 3,
         onTap: (i) => EmployeeHomeShell.goToTab(context, i),
       ),
+    ),
     );
   }
 }
@@ -185,20 +191,28 @@ class _HolidayAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 58,
-      color: PortalColors.surface,
-      padding: const EdgeInsets.fromLTRB(18, 2, 26, 0),
+      decoration: BoxDecoration(
+        color: PortalColors.brand,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
       child: Row(
         children: [
           GestureDetector(
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -217,33 +231,31 @@ class _HolidayAppBar extends StatelessWidget {
                 Text(
                   'Holiday Calendar',
                   style: portalText(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: PortalColors.heading,
-                    letterSpacing: 0.2,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.1,
                     height: 1.2,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'Company holidays & observances',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: portalText(
-                    fontSize: 10,
-                    color: PortalColors.muted,
-                    height: 1.2,
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.75),
+                    height: 1.3,
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          const TopNotificationButton(
-            asset: 'assets/icons/holiday/ic_notification.svg',
-          ),
-          const SizedBox(width: 12),
-          const TopCalendarButton(
-            asset: 'assets/icons/holiday/ic_notification_cal.svg',
-          ),
+          const TopNotificationButton(),
+          const SizedBox(width: 10),
+          const TopCalendarButton(),
         ],
       ),
     );

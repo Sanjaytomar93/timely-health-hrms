@@ -11,7 +11,6 @@ class OpTopBar extends StatelessWidget {
     this.title = 'OP Dashboard',
     this.subtitle,
     this.onMenuTap,
-    this.light = true,
     this.showBack = false,
     this.bottom,
   });
@@ -19,7 +18,6 @@ class OpTopBar extends StatelessWidget {
   final String title;
   final String? subtitle;
   final VoidCallback? onMenuTap;
-  final bool light;
   final bool showBack;
   final Widget? bottom;
 
@@ -32,7 +30,7 @@ class OpTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.fromLTRB(22, 2, 18, bottom == null ? 6 : 12),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
       decoration: const BoxDecoration(
         color: Color(0xFF26204A),
       ),
@@ -49,7 +47,7 @@ class OpTopBar extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     color: PortalColors.brandTint,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   alignment: Alignment.center,
                   child: showBack
@@ -65,7 +63,7 @@ class OpTopBar extends StatelessWidget {
                         ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -76,15 +74,14 @@ class OpTopBar extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: portalText(
-                        fontSize: 15.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
-                        letterSpacing: -0.3,
                         height: 1.15,
                       ),
                     ),
                     if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 1.5),
+                      const SizedBox(height: 1),
                       Text(
                         subtitle!,
                         maxLines: 1,
@@ -99,6 +96,7 @@ class OpTopBar extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               const TopNotificationButton(),
             ],
           ),

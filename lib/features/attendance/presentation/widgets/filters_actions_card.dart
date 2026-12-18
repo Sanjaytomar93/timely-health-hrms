@@ -7,18 +7,12 @@ import 'package:timelay_health/features/attendance/domain/failures/attendance_fa
 import 'package:timelay_health/features/attendance/presentation/bloc/attendance_cubit.dart';
 import 'package:timelay_health/features/attendance/presentation/bloc/attendance_state.dart';
 import 'package:timelay_health/features/attendance/presentation/models/attendance_record_ui_model.dart';
+import 'package:timelay_health/features/admin/shared/widgets/portal_filter_pickers.dart';
 import 'package:timelay_health/features/attendance/presentation/widgets/ot_available_banner.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/dashboard_card.dart';
 
-class FiltersActionsCard extends StatefulWidget {
+class FiltersActionsCard extends StatelessWidget {
   const FiltersActionsCard({super.key});
-
-  @override
-  State<FiltersActionsCard> createState() => _FiltersActionsCardState();
-}
-
-class _FiltersActionsCardState extends State<FiltersActionsCard> {
-  bool _datesExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -28,11 +22,8 @@ class _FiltersActionsCardState extends State<FiltersActionsCard> {
         final showing = state.records.length;
         final total = state.filteredCount;
         final cubit = context.read<AttendanceCubit>();
-        final dateCount = [
-          filter.exactDate,
-          filter.fromDate,
-          filter.toDate,
-        ].where((d) => d != null).length;
+        final dateActive = filter.fromDate != null && filter.toDate != null;
+        final monthActive = filter.month != null;
 
         return DashboardCard(
           child: Column(
@@ -88,68 +79,36 @@ class _FiltersActionsCardState extends State<FiltersActionsCard> {
                 onChanged: cubit.setLocation,
               ),
               const SizedBox(height: 12),
-              _DateToggle(
-                expanded: _datesExpanded || dateCount > 0,
-                activeCount: dateCount,
-                onTap: () => setState(() => _datesExpanded = !_datesExpanded),
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: (_datesExpanded || dateCount > 0)
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _FieldLabel('Exact Date'),
-                            const SizedBox(height: 6),
-                            _DateField(
-                              value: filter.exactDate,
-                              hint: 'dd/mm/yyyy',
-                              onPick: cubit.setExactDate,
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const _FieldLabel('From'),
-                                      const SizedBox(height: 6),
-                                      _DateField(
-                                        value: filter.fromDate,
-                                        hint: 'dd/mm/yyyy',
-                                        onPick: cubit.setFromDate,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const _FieldLabel('To'),
-                                      const SizedBox(height: 6),
-                                      _DateField(
-                                        value: filter.toDate,
-                                        hint: 'dd/mm/yyyy',
-                                        onPick: cubit.setToDate,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity),
+              Row(
+                children: [
+                  Expanded(
+                    child: _FilterDropChip(
+                      icon: Icons.calendar_today_outlined,
+                      label: dateActive
+                          ? '${PortalFilterPickers.chipDate(filter.fromDate!)}-${PortalFilterPickers.chipDate(filter.toDate!)}'
+                          : 'Date',
+                      active: dateActive,
+                      onTap: () => _pickDate(context, cubit, filter),
+                      onClear: dateActive
+                          ? () => cubit.setDateRange(null, null)
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _FilterDropChip(
+                      icon: Icons.event_note_rounded,
+                      label: monthActive
+                          ? '${PortalFilterPickers.monthAbbr(filter.month!.month)} ${filter.month!.year}'
+                          : 'Month',
+                      active: monthActive,
+                      onTap: () => _pickMonth(context, cubit, filter),
+                      onClear: monthActive && !filter.isCurrentMonth
+                          ? () => cubit.setMonth(DateTime.now())
+                          : null,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
               _ExportButton(state: state, cubit: cubit),
@@ -158,6 +117,37 @@ class _FiltersActionsCardState extends State<FiltersActionsCard> {
         );
       },
     );
+  }
+
+  Future<void> _pickDate(
+    BuildContext context,
+    AttendanceCubit cubit,
+    AttendanceFilter filter,
+  ) async {
+    final picked = await PortalFilterPickers.showDateRange(
+      context: context,
+      initialStart: filter.fromDate,
+      initialEnd: filter.toDate,
+    );
+    if (picked == null) return;
+    cubit.setDateRange(picked.start, picked.end);
+  }
+
+  Future<void> _pickMonth(
+    BuildContext context,
+    AttendanceCubit cubit,
+    AttendanceFilter filter,
+  ) async {
+    final picked = await PortalFilterPickers.showMonthYear(
+      context: context,
+      initial: filter.month,
+    );
+    if (picked == null) return;
+    if (picked.year == 0) {
+      cubit.setMonth(null);
+      return;
+    }
+    cubit.setMonth(picked);
   }
 }
 
@@ -342,78 +332,75 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
-class _DateToggle extends StatelessWidget {
-  const _DateToggle({
-    required this.expanded,
-    required this.activeCount,
+class _FilterDropChip extends StatelessWidget {
+  const _FilterDropChip({
+    required this.icon,
+    required this.label,
+    required this.active,
     required this.onTap,
+    this.onClear,
   });
 
-  final bool expanded;
-  final int activeCount;
+  final IconData icon;
+  final String label;
+  final bool active;
   final VoidCallback onTap;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
+    final color = active ? PortalColors.brand : PortalColors.muted;
     return Material(
-      color: PortalColors.background,
-      borderRadius: BorderRadius.circular(12),
+      color: active ? PortalColors.brandTint : PortalColors.background,
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
-        onTap: activeCount > 0 ? null : onTap,
-        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: PortalColors.border),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: active
+                  ? PortalColors.brand.withValues(alpha: 0.28)
+                  : PortalColors.border,
+            ),
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.date_range_rounded,
-                size: 16,
-                color: PortalColors.brandLight,
-              ),
-              const SizedBox(width: 8),
+              Icon(icon, size: 13, color: color),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Filter by date',
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: PortalColors.heading,
+                    fontWeight: FontWeight.w700,
+                    color: active ? PortalColors.brand : PortalColors.heading,
                   ),
                 ),
               ),
-              if (activeCount > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: PortalColors.brand,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$activeCount active',
-                    style: portalText(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
+              if (active && onClear != null)
+                GestureDetector(
+                  onTap: onClear,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 14,
+                      color: PortalColors.brand,
                     ),
                   ),
                 )
               else
-                AnimatedRotation(
-                  turns: expanded ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 220),
-                  child: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: PortalColors.muted,
-                  ),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: PortalColors.muted,
                 ),
             ],
           ),
@@ -538,89 +525,5 @@ class _ExportButton extends StatelessWidget {
         );
       },
     );
-  }
-}
-
-class _DateField extends StatelessWidget {
-  const _DateField({
-    required this.value,
-    required this.hint,
-    required this.onPick,
-  });
-
-  final DateTime? value;
-  final String hint;
-  final ValueChanged<DateTime?> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasValue = value != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () async {
-        final now = DateTime.now();
-        final picked = await showDatePicker(
-          context: context,
-          initialDate: value ?? now,
-          firstDate: DateTime(now.year - 3),
-          lastDate: DateTime(now.year + 1),
-        );
-        if (picked != null) onPick(picked);
-      },
-      onLongPress: hasValue ? () => onPick(null) : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: 38,
-        padding: EdgeInsets.only(left: 11, right: hasValue ? 4 : 10),
-        decoration: BoxDecoration(
-          color: hasValue ? PortalColors.brandTint : PortalColors.background,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: hasValue ? PortalColors.brandLight : PortalColors.border,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.calendar_today_rounded,
-              size: 13,
-              color: hasValue ? PortalColors.brand : PortalColors.muted,
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text(
-                hasValue ? _format(value!) : hint,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: portalText(
-                  fontSize: 12,
-                  fontWeight: hasValue ? FontWeight.w600 : FontWeight.w400,
-                  color: hasValue ? PortalColors.heading : PortalColors.muted,
-                ),
-              ),
-            ),
-            if (hasValue)
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onPick(null),
-                child: const Padding(
-                  padding: EdgeInsets.all(6),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 15,
-                    color: PortalColors.muted,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _format(DateTime date) {
-    final d = date.day.toString().padLeft(2, '0');
-    final m = date.month.toString().padLeft(2, '0');
-    return '$d/$m/${date.year}';
   }
 }

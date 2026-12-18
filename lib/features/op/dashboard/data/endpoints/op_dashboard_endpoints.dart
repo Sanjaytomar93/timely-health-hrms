@@ -5,13 +5,16 @@ class OpDashboardEndpoints {
 
   static String getOpDashboardStats({
     required int trendYear,
-    String? apptFrom,
-    String? apptTo,
+    String? timeFilter,
+    String? search,
   }) {
     final params = <String, String>{
       'trendYear': '$trendYear',
-      if (apptFrom != null && apptFrom.isNotEmpty) 'apptFrom': apptFrom,
-      if (apptTo != null && apptTo.isNotEmpty) 'apptTo': apptTo,
+      if (timeFilter != null &&
+          timeFilter.isNotEmpty &&
+          timeFilter != 'All')
+        'timeFilter': timeFilter,
+      if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
     };
     return Uri.parse('$_base/appointment-slots/op-dashboard-stats')
         .replace(queryParameters: params)

@@ -6,7 +6,15 @@ class GetMyAttendanceUseCase {
 
   final AttendanceRepository _repository;
 
-  Future<MyAttendanceResult> call(String employeeId) {
-    return _repository.getMyAttendance(employeeId: employeeId);
+  Future<MyAttendanceResult> call(
+    String employeeId, {
+    int? month,
+    int? year,
+  }) {
+    return _repository.getMyAttendance(
+      employeeId: employeeId,
+      month: month,
+      year: year,
+    );
   }
 }

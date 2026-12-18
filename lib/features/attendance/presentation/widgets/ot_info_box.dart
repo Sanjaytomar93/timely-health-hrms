@@ -75,7 +75,7 @@ class _OtInfoBoxState extends State<OtInfoBox> {
                             ),
                             const SizedBox(height: 1),
                             Text(
-                              'Hours beyond shift + 30 min count as OT',
+                              'Hours beyond shift + 45 min count as OT',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: portalText(
@@ -106,13 +106,13 @@ class _OtInfoBoxState extends State<OtInfoBox> {
                       iconAsset: _stopwatchAsset,
                       label: 'OT Calculation: ',
                       body:
-                          'OT hours are calculated when total hours exceed Assigned Shift Hours by more than 30 minutes (0.5hours).',
+                          'OT hours are calculated when total hours exceed Assigned Shift Hours by more than 45 minutes (0.75hours).',
                     ),
                     const SizedBox(height: 8),
                     _OtRow(
                       iconAsset: _lightbulbAsset,
                       label: 'Example: ',
-                      body: 'If shift is 9h, OT starts after 9h 30m of work.',
+                      body: 'If shift is 9h, OT starts after 9h 45m of work.',
                     ),
                   ],
                 ],

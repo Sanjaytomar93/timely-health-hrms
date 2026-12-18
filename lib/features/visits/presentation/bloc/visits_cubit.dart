@@ -25,7 +25,7 @@ class VisitsCubit extends Cubit<VisitsState> {
            updateVisitUseCase ?? UpdateVisitUseCase(VisitRepositoryImpl()),
        _deleteVisit =
            deleteVisitUseCase ?? DeleteVisitUseCase(VisitRepositoryImpl()),
-       super(VisitsInitial());
+       super(const VisitsLoading());
 
   final GetMyVisitsUseCase _getMyVisits;
   final AddVisitUseCase _addVisit;
@@ -147,9 +147,15 @@ class VisitsCubit extends Cubit<VisitsState> {
     required String addressLink,
     required String status,
     required String remarks,
+    required String visited,
+    DateTime? followedDate,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
   }) async {
     final employeeId = await _requireEmployeeId();
-    final position = await _captureLocation();
+    final hasCaptured = latitude != null && longitude != null;
+    final position = hasCaptured ? null : await _captureLocation();
 
     await _addVisit(
       AddVisitParams(
@@ -161,9 +167,11 @@ class VisitsCubit extends Cubit<VisitsState> {
         addressLink: addressLink.trim(),
         status: status.trim(),
         remarks: remarks.trim(),
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracy: position.accuracy,
+        visited: visited.trim(),
+        followedDate: followedDate,
+        latitude: latitude ?? position!.latitude,
+        longitude: longitude ?? position!.longitude,
+        accuracy: accuracy ?? position?.accuracy ?? 0,
       ),
     );
 
@@ -179,9 +187,15 @@ class VisitsCubit extends Cubit<VisitsState> {
     required String addressLink,
     required String status,
     required String remarks,
+    required String visited,
+    DateTime? followedDate,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
   }) async {
     final employeeId = await _requireEmployeeId();
-    final position = await _captureLocation();
+    final hasCaptured = latitude != null && longitude != null;
+    final position = hasCaptured ? null : await _captureLocation();
 
     await _updateVisit(
       UpdateVisitParams(
@@ -194,9 +208,11 @@ class VisitsCubit extends Cubit<VisitsState> {
         addressLink: addressLink.trim(),
         status: status.trim(),
         remarks: remarks.trim(),
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracy: position.accuracy,
+        visited: visited.trim(),
+        followedDate: followedDate,
+        latitude: latitude ?? position!.latitude,
+        longitude: longitude ?? position!.longitude,
+        accuracy: accuracy ?? position?.accuracy ?? 0,
       ),
     );
 

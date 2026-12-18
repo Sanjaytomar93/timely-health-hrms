@@ -61,6 +61,9 @@ class VisitRemoteDataSource {
     if (params.address.trim().isEmpty) {
       throw const VisitFailure('Please enter address.');
     }
+    if (params.visited.trim().isEmpty) {
+      throw const VisitFailure('Please select visited type.');
+    }
 
     late final http.Response response;
     try {
@@ -116,6 +119,9 @@ class VisitRemoteDataSource {
     }
     if (params.address.trim().isEmpty) {
       throw const VisitFailure('Please enter address.');
+    }
+    if (params.visited.trim().isEmpty) {
+      throw const VisitFailure('Please select visited type.');
     }
 
     late final http.Response response;

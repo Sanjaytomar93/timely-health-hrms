@@ -6,7 +6,11 @@ import 'package:timelay_health/features/attendance/domain/entities/employee_shif
 import 'package:timelay_health/features/attendance/domain/entities/ot_claim_params.dart';
 
 abstract class AttendanceRepository {
-  Future<MyAttendanceResult> getMyAttendance({required String employeeId});
+  Future<MyAttendanceResult> getMyAttendance({
+    required String employeeId,
+    int? month,
+    int? year,
+  });
 
   Future<EmployeeShift> getMyShift({required String employeeId});
 

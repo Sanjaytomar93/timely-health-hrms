@@ -286,7 +286,7 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
     return BlocProvider.value(
       value: _cubit,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: PortalSystemUi.lightStatusBar,
+        value: PortalSystemUi.darkStatusBar,
         child: Scaffold(
           key: _scaffoldKey,
           backgroundColor: const Color(0xFFF3F2F7),
@@ -294,7 +294,7 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
           drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
           body: PortalSafeArea(
             bottom: false,
-            statusBarColor: PortalColors.surface,
+            statusBarColor: PortalColors.brand,
             child: Column(
               children: [
                 _TopBar(
@@ -620,11 +620,10 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: PortalColors.surface,
-        border: const Border(bottom: BorderSide(color: PortalColors.border)),
+        color: PortalColors.brand,
         boxShadow: [
           BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -637,11 +636,11 @@ class _TopBar extends StatelessWidget {
             onTap: onMenuTap,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: PortalColors.brandTint,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: SvgPicture.asset(
@@ -662,7 +661,7 @@ class _TopBar extends StatelessWidget {
                   style: portalText(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: PortalColors.heading,
+                    color: Colors.white,
                     letterSpacing: 0.1,
                     height: 1.2,
                   ),
@@ -674,7 +673,7 @@ class _TopBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: portalText(
                     fontSize: 11.5,
-                    color: PortalColors.muted,
+                    color: Colors.white.withValues(alpha: 0.75),
                     height: 1.3,
                   ),
                 ),

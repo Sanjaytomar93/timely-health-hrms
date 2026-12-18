@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:timelay_health/core/location/location_permission_gate.dart';
 import 'package:timelay_health/core/routes/app_routes.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
@@ -49,18 +50,20 @@ class _LoginFormPaneState extends State<LoginFormPane> {
     super.dispose();
   }
 
-  void _onLoginPressed() {
+  Future<void> _onLoginPressed() async {
     FocusScope.of(context).unfocus();
     setState(() => _submitted = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!(_formKey.currentState?.validate() ?? false)) return;
-      HapticFeedback.lightImpact();
-      context.read<LoginCubit>().login(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-      );
-    });
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted || !(_formKey.currentState?.validate() ?? false)) return;
+
+    final hasLocationAccess = await ensureLocationAccess(context);
+    if (!mounted || !hasLocationAccess) return;
+
+    HapticFeedback.lightImpact();
+    context.read<LoginCubit>().login(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
   }
 
   String _friendlyLoginMessage(String raw) {

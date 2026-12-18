@@ -41,13 +41,17 @@ class AttendanceMapper {
       stats: stats == null
           ? null
           : AttendanceStats(
-              totalRecords: stats.totalRecords,
-              onsiteDays: stats.onsiteDays,
-              checkedIn: stats.checkedIn,
+              totalWorkingDays: stats.totalWorkingDays,
               fullDays: stats.fullDays,
+              halfDays: stats.halfDays,
+              singlePunch: stats.singlePunch,
+              absent: stats.absent,
+              weekOff: stats.weekOff,
+              compOff: stats.compOff,
+              weekOffWorked: stats.weekOffWorked,
               otHours: stats.otHours,
               otHoursFormatted: stats.otHoursFormatted,
-              claimedOt: stats.claimedOT,
+              otDays: stats.otDays,
             ),
     );
   }

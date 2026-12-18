@@ -75,9 +75,14 @@ class OpRevenueTabButton extends StatelessWidget {
 }
 
 class OpRevenueGrandTotalCard extends StatefulWidget {
-  const OpRevenueGrandTotalCard({super.key, required this.data});
+  const OpRevenueGrandTotalCard({
+    super.key,
+    required this.data,
+    this.filterSection,
+  });
 
   final OpRevenueGrandTotalUi data;
+  final Widget? filterSection;
 
   @override
   State<OpRevenueGrandTotalCard> createState() =>
@@ -122,10 +127,10 @@ class _OpRevenueGrandTotalCardState extends State<OpRevenueGrandTotalCard> {
         .replaceAll('Exceeded ', '');
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
         color: const Color(0xFF26204A),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
         boxShadow: [
           BoxShadow(
@@ -144,6 +149,24 @@ class _OpRevenueGrandTotalCardState extends State<OpRevenueGrandTotalCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.filterSection != null) ...[
+            widget.filterSection!,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Container(
+                height: 1,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.white.withValues(alpha: 0.0),
+                      Colors.white.withValues(alpha: 0.22),
+                      Colors.white.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Container(
@@ -2357,6 +2380,16 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
 
   Widget _buildCashDwCell(String val, String status, {bool isSum = false}) {
     final bg = isSum ? const Color(0xFFDCFCE7) : Colors.transparent;
+    if (isSum && (val.isEmpty || val == '-')) {
+      return Container(
+        width: cashDwColWidth,
+        height: 40,
+        decoration: BoxDecoration(
+          color: bg,
+          border: const Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+        ),
+      );
+    }
     final cleanStatus = status.trim().toUpperCase();
     final Color textColor;
     if (val == '-' || val.isEmpty) {
@@ -2477,11 +2510,16 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
 
   Widget _buildBankDwCell(String val, String status, {bool isSum = false}) {
     final bg = isSum ? const Color(0xFFFEE2E2) : Colors.transparent;
+    final parts = val.split('\n');
+    final mainVal = parts.first;
+    final lessLine = parts.length > 1 ? parts[1] : null;
     final cleanStatus = status.trim().toUpperCase();
     final Color textColor;
-    if (val == '-' || val.isEmpty) {
+    if (mainVal == '-' || mainVal.isEmpty) {
       textColor = const Color(0xFF94A3B8);
-    } else if (cleanStatus == 'MATCHED' || val == '0' || val == '0.00') {
+    } else if (cleanStatus == 'MATCHED' ||
+        mainVal == '0' ||
+        mainVal == '0.00') {
       textColor = const Color(0xFF059669);
     } else if (cleanStatus.contains('MORE')) {
       textColor = const Color(0xFF1D4ED8);
@@ -2499,13 +2537,27 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
         border: const Border(right: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       alignment: Alignment.center,
-      child: Text(
-        val,
-        style: portalText(
-          fontSize: isSum ? 10.0 : 10.5,
-          fontWeight: FontWeight.w800,
-          color: textColor,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            mainVal,
+            style: portalText(
+              fontSize: isSum ? 10.0 : 10.5,
+              fontWeight: FontWeight.w800,
+              color: textColor,
+            ),
+          ),
+          if (lessLine != null && lessLine.isNotEmpty)
+            Text(
+              lessLine,
+              style: portalText(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+                color: const Color(0xFFBE123C),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -2520,8 +2572,22 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
         ? (isBank ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7))
         : Colors.transparent;
 
-    // Total row me status message show nahi karna, blank background
     if (isSum) {
+      final ratio = text.trim();
+      final showRatio = !isBank && ratio.contains('/');
+      if (!showRatio) {
+        return Container(
+          width: width,
+          height: 40,
+          decoration: BoxDecoration(
+            color: bg,
+            border: const Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+        );
+      }
+      final parts = ratio.split('/');
+      final mismatched = parts[0];
+      final matched = parts.length > 1 ? parts[1] : '0';
       return Container(
         width: width,
         height: 40,
@@ -2530,6 +2596,36 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
           border: const Border(right: BorderSide(color: Color(0xFFE2E8F0))),
         ),
         alignment: Alignment.center,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: mismatched,
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFFBE123C),
+                ),
+              ),
+              TextSpan(
+                text: ' / ',
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF94A3B8),
+                ),
+              ),
+              TextSpan(
+                text: matched,
+                style: portalText(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFF047857),
+                ),
+              ),
+            ],
+          ),
+        ),
       );
     }
 
@@ -2695,7 +2791,33 @@ class _OpRevenueAuditTableState extends State<OpRevenueAuditTable> {
 // =========================================================
 // 5. Revenue Ring Gauge Card (Image 1:1 Matching)
 // =========================================================
-class RevenueRingGaugeCard extends StatelessWidget {
+class RevenueRingDeptInfo {
+  const RevenueRingDeptInfo({
+    required this.name,
+    required this.amount,
+    required this.progress,
+    required this.targetLabel,
+    required this.shortfallLabel,
+    required this.color,
+    required this.cash,
+    required this.online,
+    required this.footfall,
+    required this.percent,
+  });
+
+  final String name;
+  final String amount;
+  final double progress;
+  final String targetLabel;
+  final String shortfallLabel;
+  final Color color;
+  final String cash;
+  final String online;
+  final String footfall;
+  final String percent;
+}
+
+class RevenueRingGaugeCard extends StatefulWidget {
   const RevenueRingGaugeCard({
     super.key,
     this.totalRevenue = '₹7.7K',
@@ -2709,6 +2831,7 @@ class RevenueRingGaugeCard extends StatelessWidget {
     this.labPercent = '49%',
     this.pharmPercent = '17%',
     this.totalPharmPercent = '0%',
+    this.depts = const [],
   });
 
   final String totalRevenue;
@@ -2722,11 +2845,49 @@ class RevenueRingGaugeCard extends StatelessWidget {
   final String labPercent;
   final String pharmPercent;
   final String totalPharmPercent;
+  final List<RevenueRingDeptInfo> depts;
+
+  @override
+  State<RevenueRingGaugeCard> createState() => _RevenueRingGaugeCardState();
+}
+
+class _RevenueRingGaugeCardState extends State<RevenueRingGaugeCard> {
+  int? _selectedRing;
+
+  List<int> get _orderHighToLow {
+    final items = <(int, double)>[
+      (0, widget.clinicProgress),
+      (1, widget.labProgress),
+      (2, widget.pharmProgress),
+      (3, widget.totalPharmProgress),
+    ];
+    items.sort((a, b) => b.$2.compareTo(a.$2));
+    return items.map((e) => e.$1).toList();
+  }
+
+  int? _hitTestRing(Offset local, double ringSize) {
+    final center = Offset(ringSize / 2, ringSize / 2);
+    final d = (local - center).distance;
+    final half = ringSize / 2;
+    final radii = [half * 0.93, half * 0.76, half * 0.59, half * 0.42];
+    final halfStroke = half * 0.085;
+    final order = _orderHighToLow;
+    for (var slot = 0; slot < radii.length; slot++) {
+      if ((d - radii[slot]).abs() <= halfStroke + 4) return order[slot];
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final selected = _selectedRing != null &&
+            _selectedRing! >= 0 &&
+            _selectedRing! < widget.depts.length
+        ? widget.depts[_selectedRing!]
+        : null;
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -2741,206 +2902,197 @@ class RevenueRingGaugeCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF9333EA),
-                  shape: BoxShape.circle,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF9333EA),
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'REVENUE RING GAUGE',
-                style: portalText(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F172A),
-                  letterSpacing: 0.5,
+                const SizedBox(width: 8),
+                Text(
+                  'REVENUE RING GAUGE',
+                  style: portalText(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: 0.5,
+                  ),
                 ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '4 Verticals',
+                const Spacer(),
+                Text(
+                  'Tap a ring',
                   style: portalText(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF64748B),
+                    color: const Color(0xFF94A3B8),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          SizedBox(
-            width: 290,
-            height: 290,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CustomPaint(
-                  size: const Size(290, 290),
-                  painter: RevenueRingGaugePainter(
-                    clinicProgress: clinicProgress,
-                    labProgress: labProgress,
-                    pharmProgress: pharmProgress,
-                    totalPharmProgress: totalPharmProgress,
-                  ),
-                ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'GRAND TOTAL',
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF94A3B8),
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      totalRevenue,
-                      style: portalText(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                    Text(
-                      'of $targetRevenue target',
-                      style: portalText(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      shortfallLabel,
-                      textAlign: TextAlign.center,
-                      style: portalText(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: shortfallLabel.toLowerCase().contains('exceed') ||
-                                shortfallLabel
-                                    .toLowerCase()
-                                    .contains('matched')
-                            ? const Color(0xFF059669)
-                            : (shortfallLabel
-                                    .toLowerCase()
-                                    .contains('no target')
-                                ? const Color(0xFF64748B)
-                                : const Color(0xFFEF4444)),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _buildLegendItem(
-                  color: const Color(0xFF2563EB),
-                  label: 'Clinic',
-                  percent: clinicPercent,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildLegendItem(
-                  color: const Color(0xFF9333EA),
-                  label: 'Lab',
-                  percent: labPercent,
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _buildLegendItem(
-                  color: const Color(0xFF10B981),
-                  label: 'Clinic Pharmacy',
-                  percent: pharmPercent,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final ringSize = constraints.maxWidth;
+              final hole = (ringSize * 0.26).clamp(84.0, 110.0);
+              return Center(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) {
+                    final hit = _hitTestRing(d.localPosition, ringSize);
+                    setState(() {
+                      _selectedRing =
+                          hit == _selectedRing ? null : hit;
+                    });
+                  },
+                  child: SizedBox(
+                    width: ringSize,
+                    height: ringSize,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        CustomPaint(
+                          size: Size(ringSize, ringSize),
+                          painter: RevenueRingGaugePainter(
+                            clinicProgress: widget.clinicProgress,
+                            labProgress: widget.labProgress,
+                            pharmProgress: widget.pharmProgress,
+                            totalPharmProgress: widget.totalPharmProgress,
+                            selectedIndex: _selectedRing,
+                            labels: [
+                              for (var i = 0; i < 4; i++)
+                                i < widget.depts.length
+                                    ? _shortName(widget.depts[i].name)
+                                    : _fallbackRingLabel(i),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: hole,
+                          height: hole,
+                          child: ClipOval(
+                            child: ColoredBox(
+                              color: Colors.white,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'GRAND TOTAL',
+                                        style: portalText(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF94A3B8),
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      Text(
+                                        widget.totalRevenue,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: portalText(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                          color: const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                      Text(
+                                        'of ${widget.targetRevenue}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: portalText(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                      Text(
+                                        widget.shortfallLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: portalText(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: _statusColor(
+                                              widget.shortfallLabel),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildLegendItem(
-                  color: const Color(0xFFF59E0B),
-                  label: 'Total Pharmacy',
-                  percent: totalPharmPercent,
-                ),
-              ),
-            ],
+              );
+            },
           ),
+          if (selected != null) ...[
+            const SizedBox(height: 12),
+            RevenueGraphDeptCard(
+              name: selected.name,
+              amount: selected.amount,
+              progress: selected.progress,
+              targetLabel: selected.targetLabel,
+              shortfallLabel: selected.shortfallLabel,
+              color: selected.color,
+              cash: selected.cash,
+              online: selected.online,
+              footfall: selected.footfall,
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildLegendItem({
-    required Color color,
-    required String label,
-    required String percent,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: portalText(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF475569),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            percent,
-            style: portalText(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF0F172A),
-            ),
-          ),
-        ],
-      ),
-    );
+  Color _statusColor(String label) {
+    final s = label.toLowerCase();
+    if (s.contains('exceed') ||
+        s.contains('matched') ||
+        s.contains('surplus') ||
+        s.contains('met')) {
+      return const Color(0xFF059669);
+    }
+    if (s.contains('no target')) return const Color(0xFF64748B);
+    return const Color(0xFFEF4444);
+  }
+
+  String _shortName(String name) {
+    final n = name.trim().toUpperCase();
+    if (n.contains('TOTAL') && n.contains('PHARM')) return 'T.Pharm';
+    if (n.contains('CLINIC') && n.contains('PHARM')) return 'C.Pharm';
+    if (n == 'LAB') return 'Lab';
+    if (n == 'CLINIC') return 'Clinic';
+    return name;
+  }
+
+  String _fallbackRingLabel(int i) {
+    switch (i) {
+      case 0:
+        return 'Clinic';
+      case 1:
+        return 'Lab';
+      case 2:
+        return 'C.Pharm';
+      default:
+        return 'T.Pharm';
+    }
   }
 }
 
@@ -2950,122 +3102,154 @@ class RevenueRingGaugePainter extends CustomPainter {
     this.labProgress = 0.49,
     this.pharmProgress = 0.17,
     this.totalPharmProgress = 0.0,
+    this.selectedIndex,
+    this.labels = const [],
   });
 
   final double clinicProgress;
   final double labProgress;
   final double pharmProgress;
   final double totalPharmProgress;
+  final int? selectedIndex;
+  final List<String> labels;
+
+  void _paintBottomName({
+    required Canvas canvas,
+    required Offset center,
+    required double radius,
+    required String text,
+    required double fontSize,
+  }) {
+    if (text.isEmpty) return;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: const Color(0xFF000000),
+          fontSize: fontSize,
+          fontWeight: FontWeight.w900,
+          height: 1.0,
+          shadows: const [
+            Shadow(color: Color(0xFFFFFFFF), blurRadius: 0, offset: Offset(-1, 0)),
+            Shadow(color: Color(0xFFFFFFFF), blurRadius: 0, offset: Offset(1, 0)),
+            Shadow(color: Color(0xFFFFFFFF), blurRadius: 0, offset: Offset(0, -1)),
+            Shadow(color: Color(0xFFFFFFFF), blurRadius: 0, offset: Offset(0, 1)),
+            Shadow(color: Color(0xF2FFFFFF), blurRadius: 2),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+
+    final pos = Offset(
+      center.dx - tp.width / 2,
+      center.dy + radius - tp.height / 2,
+    );
+    tp.paint(canvas, pos);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-
-    final scale = size.width / 250.0;
-    final rings = [
-      _RingData(
-        radius: 108 * scale,
-        strokeWidth: 9.0 * scale,
-        color: const Color(0xFF2563EB),
-        progress: clinicProgress,
-      ),
-      _RingData(
-        radius: 90 * scale,
-        strokeWidth: 9.0 * scale,
-        color: const Color(0xFF9333EA),
-        progress: labProgress,
-      ),
-      _RingData(
-        radius: 72 * scale,
-        strokeWidth: 9.0 * scale,
-        color: const Color(0xFF10B981),
-        progress: pharmProgress,
-      ),
-      _RingData(
-        radius: 54 * scale,
-        strokeWidth: 9.0 * scale,
-        color: const Color(0xFFF59E0B),
-        progress: totalPharmProgress,
-      ),
+    final half = size.width / 2;
+    final progresses = [
+      clinicProgress,
+      labProgress,
+      pharmProgress,
+      totalPharmProgress,
+    ];
+    final colors = [
+      const Color(0xFF2563EB),
+      const Color(0xFF9333EA),
+      const Color(0xFF10B981),
+      const Color(0xFFF59E0B),
+    ];
+    final radii = [
+      half * 0.93,
+      half * 0.76,
+      half * 0.59,
+      half * 0.42,
     ];
 
+    final order = <(int, double)>[
+      for (var i = 0; i < 4; i++) (i, progresses[i]),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+
     const startAngle = -math.pi / 2;
+    final baseStroke = half * 0.11;
 
-    for (final ring in rings) {
-      // 1. Background full circle track
-      final bgPaint = Paint()
-        ..color = ring.color.withValues(alpha: 0.12)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = ring.strokeWidth;
-      canvas.drawCircle(center, ring.radius, bgPaint);
+    for (var slot = 0; slot < 4; slot++) {
+      final i = order[slot].$1;
+      final radius = radii[slot];
+      final progress = progresses[i];
+      final color = colors[i];
+      final selected = selectedIndex == i;
+      final stroke = selected ? baseStroke * 1.2 : baseStroke;
 
-      // 2. Progress arc
-      if (ring.progress > 0) {
-        final sweepAngle = 2 * math.pi * ring.progress;
-        final arcPaint = Paint()
-          ..color = ring.color
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = color.withValues(alpha: selected ? 0.22 : 0.12)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = ring.strokeWidth
-          ..strokeCap = StrokeCap.round;
+          ..strokeWidth = stroke,
+      );
 
+      Offset capCenter = Offset(center.dx, center.dy - radius);
+      if (progress > 0) {
+        final sweepAngle = 2 * math.pi * progress;
         canvas.drawArc(
-          Rect.fromCircle(center: center, radius: ring.radius),
+          Rect.fromCircle(center: center, radius: radius),
           startAngle,
           sweepAngle,
           false,
-          arcPaint,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = stroke
+            ..strokeCap = StrokeCap.round,
         );
 
-        // 3. Small circular ring cap at arc end
         final endAngle = startAngle + sweepAngle;
-        final capCenter = Offset(
-          center.dx + ring.radius * math.cos(endAngle),
-          center.dy + ring.radius * math.sin(endAngle),
+        capCenter = Offset(
+          center.dx + radius * math.cos(endAngle),
+          center.dy + radius * math.sin(endAngle),
         );
+      }
 
-        final dotFill = Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.fill;
-        final dotBorder = Paint()
-          ..color = ring.color
+      final capR = selected ? half * 0.028 : half * 0.022;
+      canvas.drawCircle(capCenter, capR, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        capCenter,
+        capR,
+        Paint()
+          ..color = color
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0;
+          ..strokeWidth = 1.8,
+      );
 
-        canvas.drawCircle(capCenter, 4.0, dotFill);
-        canvas.drawCircle(capCenter, 4.0, dotBorder);
-      } else {
-        // Top marker for 0%
-        final capCenter = Offset(center.dx, center.dy - ring.radius);
-        final dotFill = Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.fill;
-        final dotBorder = Paint()
-          ..color = ring.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8;
-
-        canvas.drawCircle(capCenter, 3.5, dotFill);
-        canvas.drawCircle(capCenter, 3.5, dotBorder);
+      if (i < labels.length) {
+        _paintBottomName(
+          canvas: canvas,
+          center: center,
+          radius: radius,
+          text: labels[i],
+          fontSize: (half * 0.045).clamp(11.0, 14.0),
+        );
       }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _RingData {
-  const _RingData({
-    required this.radius,
-    required this.strokeWidth,
-    required this.color,
-    required this.progress,
-  });
-
-  final double radius;
-  final double strokeWidth;
-  final Color color;
-  final double progress;
+  bool shouldRepaint(covariant RevenueRingGaugePainter oldDelegate) {
+    return oldDelegate.clinicProgress != clinicProgress ||
+        oldDelegate.labProgress != labProgress ||
+        oldDelegate.pharmProgress != pharmProgress ||
+        oldDelegate.totalPharmProgress != totalPharmProgress ||
+        oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.labels != labels;
+  }
 }
 
 // =========================================================

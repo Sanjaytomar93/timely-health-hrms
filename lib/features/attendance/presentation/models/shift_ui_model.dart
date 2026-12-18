@@ -47,6 +47,40 @@ class ShiftUiModel extends Equatable {
   ];
 }
 
+class ShiftWeekUiModel extends Equatable {
+  const ShiftWeekUiModel({
+    required this.week,
+    required this.shiftName,
+    required this.timeRange,
+    required this.isActive,
+  });
+
+  final int week;
+  final String shiftName;
+  final String timeRange;
+  final bool isActive;
+
+  @override
+  List<Object?> get props => [week, shiftName, timeRange, isActive];
+}
+
+class ShiftRosterUiModel extends Equatable {
+  const ShiftRosterUiModel({
+    required this.currentWeek,
+    required this.weeks,
+  });
+
+  final int currentWeek;
+  final List<ShiftWeekUiModel> weeks;
+
+  static const empty = ShiftRosterUiModel(currentWeek: 0, weeks: []);
+
+  bool get isEmpty => weeks.isEmpty;
+
+  @override
+  List<Object?> get props => [currentWeek, weeks];
+}
+
 class ShiftStatsUiModel extends Equatable {
   const ShiftStatsUiModel({
     required this.totalShifts,
@@ -89,6 +123,25 @@ class ShiftUiMapper {
       timeRange: shift.timeRange,
       description: shift.description,
       category: shift.shiftCategory,
+    );
+  }
+
+  static ShiftRosterUiModel toRoster(EmployeeShift? shift) {
+    if (shift == null || shift.weekwiseShifts.isEmpty) {
+      return ShiftRosterUiModel.empty;
+    }
+    final currentWeek = shift.currentWeek ?? _weekOfMonth(DateTime.now());
+    return ShiftRosterUiModel(
+      currentWeek: currentWeek,
+      weeks: [
+        for (final week in shift.weekwiseShifts)
+          ShiftWeekUiModel(
+            week: week.week,
+            shiftName: week.shiftName.isEmpty ? 'Shift' : week.shiftName,
+            timeRange: _timeLabel(week.timeRange),
+            isActive: week.week == currentWeek,
+          ),
+      ],
     );
   }
 
@@ -143,5 +196,13 @@ class ShiftUiMapper {
     ];
     final day = local.day.toString().padLeft(2, '0');
     return '$day ${months[local.month - 1]} ${local.year}';
+  }
+
+  static int _weekOfMonth(DateTime date) => ((date.day - 1) ~/ 7) + 1;
+
+  static String _timeLabel(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return '—';
+    return value.replaceAll(' - ', ' – ');
   }
 }

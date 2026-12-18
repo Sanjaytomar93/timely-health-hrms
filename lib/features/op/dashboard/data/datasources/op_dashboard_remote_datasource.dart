@@ -13,13 +13,13 @@ class OpDashboardRemoteDataSource {
 
   Future<OpDashboardApiResponse> fetchOpDashboardStats({
     required int trendYear,
-    String? apptFrom,
-    String? apptTo,
+    String? timeFilter,
+    String? search,
   }) async {
     final url = OpDashboardEndpoints.getOpDashboardStats(
       trendYear: trendYear,
-      apptFrom: apptFrom,
-      apptTo: apptTo,
+      timeFilter: timeFilter,
+      search: search,
     );
 
     final response = await _client

@@ -64,12 +64,14 @@ class ShimmerBox extends StatelessWidget {
     required this.height,
     this.radius = 8,
     this.circle = false,
+    this.color = PortalColors.border,
   });
 
   final double? width;
   final double height;
   final double radius;
   final bool circle;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +79,7 @@ class ShimmerBox extends StatelessWidget {
       width: circle ? height : width,
       height: height,
       decoration: BoxDecoration(
-        color: PortalColors.border,
+        color: color,
         shape: circle ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: circle ? null : BorderRadius.circular(radius),
       ),
@@ -530,24 +532,26 @@ class AttendanceShimmer extends StatelessWidget {
                         ),
                       ],
                     ),
-                    SizedBox(height: 16),
+                    SizedBox(height: 12),
+                    ShimmerBox(width: double.infinity, height: 64, radius: 12),
+                    SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(child: _AttendanceStatTileBone()),
-                        SizedBox(width: 10),
-                        Expanded(child: _AttendanceStatTileBone()),
-                        SizedBox(width: 10),
-                        Expanded(child: _AttendanceStatTileBone()),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
+                        SizedBox(width: 8),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
+                        SizedBox(width: 8),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
                       ],
                     ),
-                    SizedBox(height: 10),
+                    SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(child: _AttendanceStatTileBone()),
-                        SizedBox(width: 10),
-                        Expanded(child: _AttendanceStatTileBone()),
-                        SizedBox(width: 10),
-                        Expanded(child: _AttendanceStatTileBone()),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
+                        SizedBox(width: 8),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
+                        SizedBox(width: 8),
+                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
                       ],
                     ),
                   ],
@@ -639,32 +643,6 @@ class _AttendanceCardBone extends StatelessWidget {
         border: Border.all(color: PortalColors.border),
       ),
       child: child,
-    );
-  }
-}
-
-class _AttendanceStatTileBone extends StatelessWidget {
-  const _AttendanceStatTileBone();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 78,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF3F1F8),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ShimmerBox(width: 22, height: 22, radius: 7),
-          Spacer(),
-          ShimmerBox(width: 36, height: 14, radius: 5),
-          SizedBox(height: 5),
-          ShimmerBox(width: 48, height: 9, radius: 4),
-        ],
-      ),
     );
   }
 }
@@ -1037,52 +1015,179 @@ class PayslipRecordsShimmer extends StatelessWidget {
 class VisitsShimmer extends StatelessWidget {
   const VisitsShimmer({super.key});
 
+  static const _bone = Color(0xFFD4CFE4);
+
   @override
   Widget build(BuildContext context) {
-    return const SingleChildScrollView(
-      physics: NeverScrollableScrollPhysics(),
-      child: Shimmer(
-        baseColor: Color(0xFFE4E1EF),
-        highlightColor: Color(0xFFF8F7FC),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: ShimmerBox(height: 88, radius: 14)),
-                  SizedBox(width: 8),
-                  Expanded(child: ShimmerBox(height: 88, radius: 14)),
-                  SizedBox(width: 8),
-                  Expanded(child: ShimmerBox(height: 88, radius: 14)),
-                ],
-              ),
-              SizedBox(height: 14),
-              ShimmerBox(width: double.infinity, height: 210, radius: 18),
-              SizedBox(height: 18),
-              Row(
-                children: [
-                  ShimmerBox(width: 30, height: 30, radius: 9),
-                  SizedBox(width: 8),
-                  ShimmerBox(width: 110, height: 14, radius: 6),
-                  SizedBox(width: 8),
-                  ShimmerBox(width: 28, height: 18, radius: 999),
-                ],
-              ),
-              SizedBox(height: 6),
-              ShimmerBox(width: 200, height: 10, radius: 4),
-              SizedBox(height: 14),
-              ShimmerBox(width: double.infinity, height: 150, radius: 16),
-              SizedBox(height: 10),
-              ShimmerBox(width: double.infinity, height: 150, radius: 16),
-              SizedBox(height: 10),
-              ShimmerBox(width: double.infinity, height: 150, radius: 16),
-              SizedBox(height: 16),
-              ShimmerBox(width: double.infinity, height: 120, radius: 16),
-            ],
+    return const ColoredBox(
+      color: PortalColors.background,
+      child: SingleChildScrollView(
+        physics: NeverScrollableScrollPhysics(),
+        child: Shimmer(
+          baseColor: Color(0xFFD4CFE4),
+          highlightColor: Color(0xFFF3F1F8),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: ShimmerBox(height: 36, radius: 11, color: _bone)),
+                    SizedBox(width: 10),
+                    Expanded(child: ShimmerBox(height: 36, radius: 11, color: _bone)),
+                  ],
+                ),
+                SizedBox(height: 12),
+                ShimmerBox(
+                  width: double.infinity,
+                  height: 80,
+                  radius: 18,
+                  color: _bone,
+                ),
+                SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: ShimmerBox(height: 88, radius: 14, color: _bone)),
+                    SizedBox(width: 8),
+                    Expanded(child: ShimmerBox(height: 88, radius: 14, color: _bone)),
+                    SizedBox(width: 8),
+                    Expanded(child: ShimmerBox(height: 88, radius: 14, color: _bone)),
+                  ],
+                ),
+                SizedBox(height: 8),
+                ShimmerBox(
+                  width: double.infinity,
+                  height: 52,
+                  radius: 16,
+                  color: _bone,
+                ),
+                SizedBox(height: 8),
+                ShimmerBox(
+                  width: double.infinity,
+                  height: 196,
+                  radius: 18,
+                  color: _bone,
+                ),
+                SizedBox(height: 22),
+                Row(
+                  children: [
+                    ShimmerBox(width: 30, height: 30, radius: 9, color: _bone),
+                    SizedBox(width: 8),
+                    ShimmerBox(width: 110, height: 14, radius: 6, color: _bone),
+                  ],
+                ),
+                SizedBox(height: 12),
+                ShimmerBox(
+                  width: double.infinity,
+                  height: 42,
+                  radius: 14,
+                  color: _bone,
+                ),
+                SizedBox(height: 14),
+                _VisitRecordBone(),
+                SizedBox(height: 12),
+                _VisitRecordBone(),
+                SizedBox(height: 12),
+                _VisitRecordBone(),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _VisitRecordBone extends StatelessWidget {
+  const _VisitRecordBone();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: PortalColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PortalColors.border),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ShimmerBox(
+                width: 32,
+                height: 32,
+                radius: 8,
+                color: VisitsShimmer._bone,
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: ShimmerBox(
+                  height: 14,
+                  radius: 6,
+                  color: VisitsShimmer._bone,
+                ),
+              ),
+              SizedBox(width: 10),
+              ShimmerBox(
+                width: 64,
+                height: 22,
+                radius: 20,
+                color: VisitsShimmer._bone,
+              ),
+            ],
+          ),
+          SizedBox(height: 12),
+          ShimmerBox(
+            width: 140,
+            height: 12,
+            radius: 5,
+            color: VisitsShimmer._bone,
+          ),
+          SizedBox(height: 10),
+          ShimmerBox(
+            width: 110,
+            height: 12,
+            radius: 5,
+            color: VisitsShimmer._bone,
+          ),
+          SizedBox(height: 10),
+          ShimmerBox(
+            width: double.infinity,
+            height: 12,
+            radius: 5,
+            color: VisitsShimmer._bone,
+          ),
+          SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ShimmerBox(
+                  height: 12,
+                  radius: 5,
+                  color: VisitsShimmer._bone,
+                ),
+              ),
+              SizedBox(width: 12),
+              ShimmerBox(
+                width: 32,
+                height: 32,
+                radius: 8,
+                color: VisitsShimmer._bone,
+              ),
+              SizedBox(width: 8),
+              ShimmerBox(
+                width: 32,
+                height: 32,
+                radius: 8,
+                color: VisitsShimmer._bone,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1292,9 +1397,7 @@ class AdminDashboardShimmer extends StatelessWidget {
                 ],
               ),
               SizedBox(height: 14),
-              ShimmerBox(width: double.infinity, height: 96, radius: 16),
-              SizedBox(height: 12),
-              ShimmerBox(width: double.infinity, height: 180, radius: 18),
+              ShimmerBox(width: double.infinity, height: 220, radius: 20),
               SizedBox(height: 12),
               ShimmerBox(width: double.infinity, height: 220, radius: 18),
               SizedBox(height: 12),
@@ -1559,234 +1662,51 @@ class EmployeeListShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: PortalColors.border),
-            ),
-            child: const Shimmer(
-              baseColor: Color(0xFFE4E1EF),
-              highlightColor: Color(0xFFF8F7FC),
-              child: Row(
-                children: [
-                  ShimmerBox(width: 32, height: 32, radius: 9),
-                  SizedBox(width: 10),
-                  Expanded(child: ShimmerBox(height: 12, radius: 5)),
-                  SizedBox(width: 40),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Row(
-            children: [
-              Expanded(child: _EmployeeFilterBone()),
-              SizedBox(width: 10),
-              Expanded(child: _EmployeeFilterBone()),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const _EmployeeHeroStatBone(),
-          const SizedBox(height: 10),
-          const Row(
-            children: [
-              Expanded(child: _EmployeeStatCardBone()),
-              SizedBox(width: 8),
-              Expanded(child: _EmployeeStatCardBone()),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Row(
-            children: [
-              Expanded(child: _EmployeeStatCardBone()),
-              SizedBox(width: 8),
-              Expanded(child: _EmployeeStatCardBone()),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Shimmer(
-            baseColor: Color(0xFFE4E1EF),
-            highlightColor: Color(0xFFF8F7FC),
-            child: ShimmerBox(width: 126, height: 11, radius: 4),
-          ),
-          const SizedBox(height: 10),
-          for (var i = 0; i < cardCount; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
-            const _EmployeeRecordBone(),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EmployeeFilterBone extends StatelessWidget {
-  const _EmployeeFilterBone();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: PortalColors.border),
-      ),
-      child: const Shimmer(
-        baseColor: Color(0xFFE4E1EF),
-        highlightColor: Color(0xFFF8F7FC),
-        child: Row(
-          children: [
-            ShimmerBox(width: 32, height: 32, radius: 10),
-            SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ShimmerBox(width: 56, height: 8, radius: 3),
-                  SizedBox(height: 5),
-                  ShimmerBox(width: 36, height: 11, radius: 4),
-                ],
-              ),
-            ),
-            ShimmerBox(width: 22, height: 22, radius: 7),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EmployeeHeroStatBone extends StatelessWidget {
-  const _EmployeeHeroStatBone();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF1E1B4B),
-            Color(0xFF2E1065),
-            Color(0xFF312E81),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1E1B4B).withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
       child: Shimmer(
-        baseColor: Colors.white.withValues(alpha: 0.16),
-        highlightColor: Colors.white.withValues(alpha: 0.34),
-        child: const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        baseColor: const Color(0xFFE4E1EF),
+        highlightColor: const Color(0xFFF8F7FC),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const ShimmerBox(width: double.infinity, height: 48, radius: 14),
+              const SizedBox(height: 10),
+              const Row(
                 children: [
-                  ShimmerBox(width: 112, height: 11, radius: 4),
-                  SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      ShimmerBox(width: 54, height: 30, radius: 7),
-                      SizedBox(width: 8),
-                      Flexible(
-                        child: ShimmerBox(width: 108, height: 12, radius: 4),
-                      ),
-                    ],
-                  ),
+                  Expanded(child: ShimmerBox(height: 52, radius: 14)),
+                  SizedBox(width: 10),
+                  Expanded(child: ShimmerBox(height: 52, radius: 14)),
                 ],
               ),
-            ),
-            SizedBox(width: 12),
-            ShimmerBox(width: 48, height: 48, radius: 14),
-          ],
+              const SizedBox(height: 14),
+              const ShimmerBox(width: double.infinity, height: 96, radius: 20),
+              const SizedBox(height: 10),
+              const Row(
+                children: [
+                  Expanded(child: ShimmerBox(height: 78, radius: 14)),
+                  SizedBox(width: 8),
+                  Expanded(child: ShimmerBox(height: 78, radius: 14)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Row(
+                children: [
+                  Expanded(child: ShimmerBox(height: 78, radius: 14)),
+                  SizedBox(width: 8),
+                  Expanded(child: ShimmerBox(height: 78, radius: 14)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const ShimmerBox(width: 126, height: 11, radius: 4),
+              const SizedBox(height: 10),
+              for (var i = 0; i < cardCount; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                const _EmployeeRecordBone(),
+              ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _EmployeeStatCardBone extends StatelessWidget {
-  const _EmployeeStatCardBone();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: PortalColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: PortalColors.brand.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: const Stack(
-        children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 3.5,
-            child: ColoredBox(color: Color(0xFFD8D4E8)),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(11, 10, 10, 10),
-            child: Shimmer(
-              baseColor: Color(0xFFE4E1EF),
-              highlightColor: Color(0xFFF8F7FC),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      ShimmerBox(width: 26, height: 26, radius: 8),
-                      SizedBox(width: 7),
-                      Expanded(child: ShimmerBox(height: 10, radius: 4)),
-                    ],
-                  ),
-                  SizedBox(height: 10),
-                  Padding(
-                    padding: EdgeInsets.only(left: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        ShimmerBox(width: 30, height: 19, radius: 5),
-                        SizedBox(width: 6),
-                        Expanded(child: ShimmerBox(height: 10, radius: 4)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1798,56 +1718,38 @@ class _EmployeeRecordBone extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 12, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: PortalColors.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: PortalColors.border),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: const Stack(
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: 4,
-            child: ColoredBox(color: Color(0xFFD8D4E8)),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 12, 11),
-            child: Shimmer(
-              baseColor: Color(0xFFE4E1EF),
-              highlightColor: Color(0xFFF8F7FC),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ShimmerBox(width: 44, height: 44, radius: 14),
-                      SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ShimmerBox(width: 132, height: 13, radius: 5),
-                            SizedBox(height: 5),
-                            ShimmerBox(width: 96, height: 10, radius: 4),
-                            SizedBox(height: 7),
-                            ShimmerBox(width: 64, height: 16, radius: 6),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 12),
-                  ShimmerBox(width: double.infinity, height: 9, radius: 4),
-                  SizedBox(height: 6),
-                  ShimmerBox(width: 180, height: 9, radius: 4),
-                ],
+          Row(
+            children: [
+              ShimmerBox(width: 44, height: 44, radius: 14),
+              SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ShimmerBox(width: 132, height: 13, radius: 5),
+                    SizedBox(height: 6),
+                    ShimmerBox(width: 96, height: 10, radius: 4),
+                    SizedBox(height: 7),
+                    ShimmerBox(width: 64, height: 16, radius: 6),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
+          SizedBox(height: 12),
+          ShimmerBox(width: double.infinity, height: 9, radius: 4),
+          SizedBox(height: 6),
+          ShimmerBox(width: 180, height: 9, radius: 4),
         ],
       ),
     );

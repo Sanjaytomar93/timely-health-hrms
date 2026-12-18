@@ -25,6 +25,8 @@ class Visit {
     required this.addressLink,
     required this.status,
     required this.remarks,
+    this.visited = '',
+    this.followedDate,
     this.employeeLocation,
     this.createdAt,
     this.updatedAt,
@@ -39,6 +41,8 @@ class Visit {
   final String addressLink;
   final String status;
   final String remarks;
+  final String visited;
+  final DateTime? followedDate;
   final VisitEmployeeLocation? employeeLocation;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -54,6 +58,8 @@ class AddVisitParams {
     required this.addressLink,
     required this.status,
     required this.remarks,
+    required this.visited,
+    this.followedDate,
     required this.latitude,
     required this.longitude,
     required this.accuracy,
@@ -67,6 +73,8 @@ class AddVisitParams {
   final String addressLink;
   final String status;
   final String remarks;
+  final String visited;
+  final DateTime? followedDate;
   final double latitude;
   final double longitude;
   final double accuracy;
@@ -83,6 +91,8 @@ class UpdateVisitParams {
     required this.addressLink,
     required this.status,
     required this.remarks,
+    required this.visited,
+    this.followedDate,
     required this.latitude,
     required this.longitude,
     required this.accuracy,
@@ -97,6 +107,8 @@ class UpdateVisitParams {
   final String addressLink;
   final String status;
   final String remarks;
+  final String visited;
+  final DateTime? followedDate;
   final double latitude;
   final double longitude;
   final double accuracy;

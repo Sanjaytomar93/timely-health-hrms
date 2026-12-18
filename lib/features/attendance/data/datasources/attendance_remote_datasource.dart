@@ -21,6 +21,8 @@ class AttendanceRemoteDataSource {
 
   Future<MyAttendanceResponseModel> getMyAttendance({
     required String employeeId,
+    int? month,
+    int? year,
   }) async {
     final id = employeeId.trim();
     if (id.isEmpty) {
@@ -31,7 +33,9 @@ class AttendanceRemoteDataSource {
     try {
       response = await _client
           .get(
-            Uri.parse(AttendanceEndpoints.myAttendance(id)),
+            Uri.parse(
+              AttendanceEndpoints.myAttendance(id, month: month, year: year),
+            ),
             headers: const {'Content-Type': 'application/json'},
           )
           .timeout(const Duration(seconds: 30));

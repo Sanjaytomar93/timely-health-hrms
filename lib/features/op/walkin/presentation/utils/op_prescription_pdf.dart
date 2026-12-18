@@ -27,11 +27,15 @@ class OpPrescriptionPdf {
     final date = _formatDdMmYyyy(
       booking['appointmentDate']?.toString() ?? booking['date']?.toString(),
     );
-    final temp = booking['vitalsTemp']?.toString() ?? '';
-    final bp = booking['vitalsBp']?.toString() ?? '';
-    final pr = booking['vitalsPr']?.toString() ?? '';
-    final weight = booking['vitalsWeight']?.toString() ?? '';
-    final glucose = booking['vitalsGlucose']?.toString() ?? '';
+    final tempRaw = (booking['vitalsTemp']?.toString() ?? '').trim();
+    final bpRaw = (booking['vitalsBp']?.toString() ?? '').trim();
+    final prRaw = (booking['vitalsPr']?.toString() ?? '').trim();
+    final weightRaw = (booking['vitalsWeight']?.toString() ?? '').trim();
+    final glucose = (booking['vitalsGlucose']?.toString() ?? '').trim();
+    final temp = tempRaw.isNotEmpty ? '$tempRaw °F' : '';
+    final bp = bpRaw.isNotEmpty ? '$bpRaw mmHg' : '';
+    final pr = prRaw.isNotEmpty ? '$prRaw bpm' : '';
+    final weight = weightRaw.isNotEmpty ? '$weightRaw Kg' : '';
 
     final doc = pw.Document();
     doc.addPage(
@@ -47,29 +51,33 @@ class OpPrescriptionPdf {
 
           pw.Widget field(
             String text, {
-            required double top,
+            double? top,
+            double? lineY,
             double? left,
             double? right,
             double? maxWidth,
-            double fontSize = 11,
+            double fontSize = 10.5,
             bool bold = true,
             PdfColor? color,
+            int? maxLines = 1,
           }) {
+            assert(top != null || lineY != null);
             return pw.Positioned(
-              top: y(top),
+              top: top != null ? y(top) : null,
+              bottom: lineY != null ? (h - y(lineY) + 1.2) : null,
               left: left != null ? x(left) : null,
               right: right != null ? r(right) : null,
               child: pw.SizedBox(
                 width: maxWidth != null ? x(maxWidth) : null,
                 child: pw.Text(
                   text,
+                  maxLines: maxLines,
                   style: pw.TextStyle(
                     fontSize: fontSize,
                     fontWeight:
                         bold ? pw.FontWeight.bold : pw.FontWeight.normal,
                     color: color ?? PdfColors.grey900,
                     letterSpacing: 0.2,
-                    lineSpacing: 1.3,
                   ),
                 ),
               ),
@@ -81,16 +89,16 @@ class OpPrescriptionPdf {
               pw.Positioned.fill(
                 child: pw.Image(image, fit: pw.BoxFit.fill),
               ),
-              field(fullName, top: 102, left: 90, maxWidth: 280),
-              field(date, top: 106, right: 40),
-              field(age, top: 138, left: 90),
-              field(gender, top: 138, left: 320),
-              field(phone, top: 138, right: 100),
-              field(purpose, top: 168, left: 90, maxWidth: 320),
-              field(temp, top: 200, left: 90),
-              field(bp, top: 200, left: 300),
-              field(pr, top: 200, left: 500),
-              field(weight, top: 200, right: 80),
+              field(fullName, lineY: 116.9, left: 72, maxWidth: 540),
+              field(date, lineY: 116.9, left: 656, maxWidth: 112),
+              field(age, lineY: 149.7, left: 60, maxWidth: 145),
+              field(gender, lineY: 149.7, left: 262, maxWidth: 185),
+              field(phone, lineY: 149.7, left: 504, maxWidth: 255),
+              field(purpose, lineY: 181.9, left: 92, maxWidth: 665),
+              field(temp, lineY: 214.1, left: 70, maxWidth: 150),
+              field(bp, lineY: 214.1, left: 250, maxWidth: 180),
+              field(pr, lineY: 214.1, left: 462, maxWidth: 140),
+              field(weight, lineY: 214.1, left: 656, maxWidth: 112),
               if (glucose.trim().isNotEmpty)
                 field(
                   'Glucose: ${glucose.trim()}mg/dl',
