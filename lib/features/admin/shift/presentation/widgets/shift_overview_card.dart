@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/features/admin/shift/presentation/models/admin_shift_model.dart';
 
@@ -70,20 +69,40 @@ class ShiftOverviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final slices = buildSlices(records);
+    const darkPalette = <Color>[
+      Color(0xFF34D399),
+      Color(0xFFFBBF24),
+      Color(0xFFA78BFA),
+      Color(0xFF60A5FA),
+      Color(0xFFF472B6),
+      Color(0xFFFB923C),
+    ];
+    final slices = [
+      for (final (i, s) in buildSlices(records).indexed)
+        ShiftDistributionSlice(
+          label: s.label,
+          count: s.count,
+          percent: s.percent,
+          color: darkPalette[i % darkPalette.length],
+        ),
+    ];
     final total = records.length;
 
     return Container(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: PortalColors.border),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1E1B4B), Color(0xFF0F172A)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF312E81)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 1.5),
+            color: const Color(0xFF1E1B4B).withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -93,17 +112,20 @@ class ShiftOverviewCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEEF0FA),
-                  borderRadius: BorderRadius.circular(8),
+                  color: Colors.white.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
                 ),
                 alignment: Alignment.center,
                 child: const Icon(
-                  Icons.language_rounded,
-                  size: 16,
-                  color: Color(0xFF4338CA),
+                  Icons.donut_large_rounded,
+                  size: 17,
+                  color: Color(0xFFC4B5FD),
                 ),
               ),
               const SizedBox(width: 9),
@@ -116,7 +138,7 @@ class ShiftOverviewCard extends StatelessWidget {
                       style: portalText(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
-                        color: PortalColors.heading,
+                        color: Colors.white,
                       ),
                     ),
                     Text(
@@ -125,7 +147,7 @@ class ShiftOverviewCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: portalText(
                         fontSize: 10.5,
-                        color: PortalColors.muted,
+                        color: Colors.white60,
                       ),
                     ),
                   ],
@@ -138,19 +160,28 @@ class ShiftOverviewCard extends StatelessWidget {
                   vertical: 3,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFA7F3D0),
+                  color: const Color(0xFF34D399).withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: const Color(0xFF34D399).withValues(alpha: 0.45),
+                  ),
                 ),
                 child: Text(
                   '$total Total',
                   style: portalText(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF065F46),
+                    color: const Color(0xFF6EE7B7),
                   ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: Colors.white.withValues(alpha: 0.16),
           ),
           const SizedBox(height: 12),
           Row(
@@ -172,7 +203,7 @@ class ShiftOverviewCard extends StatelessWidget {
                           style: portalText(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
-                            color: PortalColors.heading,
+                            color: Colors.white,
                             height: 1.05,
                           ),
                         ),
@@ -181,7 +212,7 @@ class ShiftOverviewCard extends StatelessWidget {
                           style: portalText(
                             fontSize: 9,
                             fontWeight: FontWeight.w600,
-                            color: PortalColors.muted,
+                            color: Colors.white60,
                           ),
                         ),
                       ],
@@ -196,7 +227,7 @@ class ShiftOverviewCard extends StatelessWidget {
                         'No shift data available',
                         style: portalText(
                           fontSize: 11,
-                          color: PortalColors.muted,
+                          color: Colors.white60,
                         ),
                       )
                     : Column(
@@ -225,7 +256,7 @@ class ShiftOverviewCard extends StatelessWidget {
                                       style: portalText(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w600,
-                                        color: PortalColors.secondaryText,
+                                        color: Colors.white70,
                                       ),
                                     ),
                                   ),
@@ -235,7 +266,7 @@ class ShiftOverviewCard extends StatelessWidget {
                                     style: portalText(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
-                                      color: PortalColors.heading,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ],
@@ -268,7 +299,7 @@ class _ShiftDonutPainter extends CustomPainter {
     const strokeW = 10.0;
 
     final trackPaint = Paint()
-      ..color = const Color(0xFFEAECEF)
+      ..color = Colors.white.withValues(alpha: 0.12)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeW;
     canvas.drawCircle(center, radius, trackPaint);

@@ -14,13 +14,20 @@ class AdminOtClaimsRemoteDataSource {
   Future<AdminOtClaimsResponse> getClaims({
     int page = 1,
     int limit = 10,
+    String? fromDate,
+    String? toDate,
   }) async {
     late final http.Response response;
     try {
       response = await _client
           .get(
             Uri.parse(
-              AdminOtClaimsEndpoints.allClaims(page: page, limit: limit),
+              AdminOtClaimsEndpoints.allClaims(
+                page: page,
+                limit: limit,
+                fromDate: fromDate,
+                toDate: toDate,
+              ),
             ),
             headers: const {
               'Content-Type': 'application/json',

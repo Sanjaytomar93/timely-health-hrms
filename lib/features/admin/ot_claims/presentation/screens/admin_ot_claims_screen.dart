@@ -27,8 +27,7 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
   String _status = 'All';
   String _department = 'All Departments';
   String _designation = 'All Designations';
-  DateTime? _startDate;
-  DateTime? _endDate;
+  DateTime? _selectedMonth;
   static const _defaultDepartments = <String>[
     'Developer',
     'Medical',
@@ -57,6 +56,8 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _selectedMonth = DateTime(now.year, now.month);
     _loadClaims();
   }
 
@@ -72,7 +73,13 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
       _error = null;
     });
     try {
-      final response = await _remote.getClaims(page: 1, limit: 10);
+      final month = _selectedMonth ?? DateTime.now();
+      final response = await _remote.getClaims(
+        page: 1,
+        limit: 10,
+        fromDate: _apiDate(DateTime(month.year, month.month, 1)),
+        toDate: _apiDate(DateTime(month.year, month.month + 1, 0)),
+      );
       if (!mounted) return;
       setState(() {
         _claims = response.claims.map(_OtClaim.fromApi).toList();
@@ -95,6 +102,7 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
   }
 
   List<_OtClaim> get _filteredClaims {
+    final selectedMonth = _selectedMonth ?? DateTime.now();
     final query = _searchController.text.trim().toLowerCase();
     return _claims.where((claim) {
       final statusMatch = _status == 'All' || claim.status == _status;
@@ -102,9 +110,12 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
           _department == 'All Departments' || claim.department == _department;
       final designationMatch =
           _designation == 'All Designations' || claim.role == _designation;
+      final now = DateTime.now();
+      final currentMonthEnd = DateTime(now.year, now.month + 1);
       final dateMatch =
-          (_startDate == null || !claim.claimDate.isBefore(_startDate!)) &&
-          (_endDate == null || !claim.claimDate.isAfter(_endDate!));
+          !claim.claimDate.isAfter(currentMonthEnd) &&
+          claim.claimDate.year == selectedMonth.year &&
+          claim.claimDate.month == selectedMonth.month;
       final searchMatch =
           query.isEmpty ||
           claim.name.toLowerCase().contains(query) ||
@@ -117,6 +128,9 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
           searchMatch;
     }).toList();
   }
+
+  String _apiDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
@@ -217,24 +231,20 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
     if (picked != null && mounted) onSelected(picked);
   }
 
-  Future<void> _pickDateRange() async {
-    final picked = await showModalBottomSheet<DateTimeRange>(
+  Future<void> _pickMonth() async {
+    final picked = await showModalBottomSheet<DateTime>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (_) => _OtDateRangePickerSheet(
-        initialStart: _startDate,
-        initialEnd: _endDate,
-      ),
+      builder: (_) =>
+          _OtMonthPickerSheet(selectedMonth: _selectedMonth ?? DateTime.now()),
     );
     if (picked != null && mounted) {
-      setState(() {
-        _startDate = picked.start;
-        _endDate = picked.end;
-      });
+      setState(() => _selectedMonth = picked);
+      await _loadClaims();
     }
   }
 
@@ -408,17 +418,11 @@ class _AdminOtClaimsScreenState extends State<AdminOtClaimsScreen> {
                             const SizedBox(width: 5),
                             Expanded(
                               child: _FilterAction(
-                                label: _startDate == null || _endDate == null
-                                    ? 'Date'
-                                    : '${_startDate!.day}/${_startDate!.month}',
-                                icon: Icons.calendar_today_outlined,
-                                onClear: _startDate == null && _endDate == null
-                                    ? null
-                                    : () => setState(() {
-                                        _startDate = null;
-                                        _endDate = null;
-                                      }),
-                                onTap: _pickDateRange,
+                                label: _monthFilterLabel(
+                                  _selectedMonth ?? DateTime.now(),
+                                ),
+                                icon: Icons.calendar_month_outlined,
+                                onTap: _pickMonth,
                               ),
                             ),
                           ],
@@ -1151,11 +1155,217 @@ class _ClaimMetric extends StatelessWidget {
   );
 }
 
-class _OtDateRangePickerSheet extends StatefulWidget {
-  const _OtDateRangePickerSheet({this.initialStart, this.initialEnd});
+String _monthFilterLabel(DateTime month) {
+  const names = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return names[month.month - 1];
+}
 
-  final DateTime? initialStart;
-  final DateTime? initialEnd;
+class _OtMonthPickerSheet extends StatefulWidget {
+  const _OtMonthPickerSheet({required this.selectedMonth});
+
+  final DateTime selectedMonth;
+
+  @override
+  State<_OtMonthPickerSheet> createState() => _OtMonthPickerSheetState();
+}
+
+class _OtMonthPickerSheetState extends State<_OtMonthPickerSheet> {
+  late int _year;
+
+  @override
+  void initState() {
+    super.initState();
+    _year = widget.selectedMonth.year;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: PortalColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: PortalColors.brandTint,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.calendar_month_rounded,
+                    size: 19,
+                    color: PortalColors.brand,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Select Month',
+                        style: portalText(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: PortalColors.heading,
+                        ),
+                      ),
+                      Text(
+                        'Current month or an earlier month',
+                        style: portalText(
+                          fontSize: 11.5,
+                          color: PortalColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: PortalColors.muted,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => _year--),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  color: PortalColors.brand,
+                ),
+                Text(
+                  '$_year',
+                  style: portalText(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: PortalColors.heading,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _year < now.year
+                      ? () => setState(() => _year++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  color: _year < now.year
+                      ? PortalColors.brand
+                      : PortalColors.border,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: months.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.35,
+              ),
+              itemBuilder: (_, index) {
+                final month = index + 1;
+                final unavailable = _year == now.year && month > now.month;
+                final selected =
+                    _year == widget.selectedMonth.year &&
+                    month == widget.selectedMonth.month;
+                return Material(
+                  color: selected
+                      ? PortalColors.brand
+                      : unavailable
+                      ? const Color(0xFFF1F3F7)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    onTap: unavailable
+                        ? null
+                        : () => Navigator.pop(context, DateTime(_year, month)),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: selected
+                              ? PortalColors.brand
+                              : unavailable
+                              ? const Color(0xFFE5E7EB)
+                              : PortalColors.border,
+                        ),
+                      ),
+                      child: Text(
+                        months[index].substring(0, 3),
+                        style: portalText(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: selected
+                              ? Colors.white
+                              : unavailable
+                              ? const Color(0xFFB6BFCC)
+                              : PortalColors.heading,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OtDateRangePickerSheet extends StatefulWidget {
+  const _OtDateRangePickerSheet();
 
   @override
   State<_OtDateRangePickerSheet> createState() =>
@@ -1171,8 +1381,8 @@ class _OtDateRangePickerSheetState extends State<_OtDateRangePickerSheet> {
   @override
   void initState() {
     super.initState();
-    _start = widget.initialStart;
-    _end = widget.initialEnd;
+    _start = null;
+    _end = null;
     _selectingEnd = _start != null && _end == null;
     _month = DateTime(
       (_start ?? DateTime.now()).year,

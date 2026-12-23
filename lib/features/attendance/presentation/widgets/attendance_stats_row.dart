@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/core/widgets/portal_stat_card.dart';
 import 'package:timelay_health/features/attendance/presentation/models/attendance_record_ui_model.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/dashboard_card.dart';
 
@@ -11,55 +12,48 @@ class AttendanceStatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tiles = <_StatTileData>[
-      _StatTileData(
-        icon: Icons.calendar_month_rounded,
-        label: 'Total Working Day',
-        value: '${stats.totalWorkingDays}',
-        caption: 'Days in month',
-        color: const Color(0xFF3B82F6),
-      ),
-      _StatTileData(
+    final tiles = [
+      PortalStatCard(
         icon: Icons.check_rounded,
         label: 'Full Days',
         value: '${stats.fullDays}',
         caption: 'Shift hours full',
-        color: const Color(0xFF22C55E),
+        color: const Color(0xFF00684C),
       ),
-      _StatTileData(
+      PortalStatCard(
         icon: Icons.schedule_rounded,
         label: 'Half Days',
         value: '${stats.halfDays}',
         caption: 'Shift hours half',
-        color: const Color(0xFFEAB308),
+        color: const Color(0xFFA66505),
       ),
-      _StatTileData(
+      PortalStatCard(
         icon: Icons.access_time_rounded,
         label: 'Single Punch',
         value: '${stats.singlePunch}',
         caption: 'Missing punch out',
-        color: const Color(0xFFF97316),
+        color: const Color(0xFFBD4B08),
       ),
-      _StatTileData(
+      PortalStatCard(
         icon: Icons.close_rounded,
         label: 'Absent',
         value: '${stats.absent}',
         caption: 'Not marked',
-        color: const Color(0xFFEF4444),
+        color: const Color(0xFFBE123C),
       ),
-      _StatTileData(
+      PortalStatCard(
         icon: Icons.event_available_rounded,
         label: 'Comp Off',
         value: '${stats.compOff}',
         caption: 'Earned',
-        color: const Color(0xFF6366F1),
+        color: const Color(0xFF6541C4),
       ),
-      _StatTileData(
+      PortalStatCard(
         icon: Icons.timer_outlined,
         label: 'OT Hours',
         value: stats.otHoursLabel,
         caption: _otCaption(stats.otHours),
-        color: const Color(0xFF14B8A6),
+        color: const Color(0xFF08776E),
       ),
     ];
 
@@ -74,20 +68,13 @@ class AttendanceStatsRow extends StatelessWidget {
             subtitle: 'Your all-time attendance summary',
           ),
           const SizedBox(height: 12),
-          _StatTile(data: tiles.first, wide: true),
-          const SizedBox(height: 8),
-          for (var row = 1; row < tiles.length; row += 3) ...[
-            if (row > 1) const SizedBox(height: 8),
+          _TotalWorkingDayCard(days: stats.totalWorkingDays),
+          for (var row = 0; row < tiles.length; row += 3) ...[
+            const SizedBox(height: 8),
             Row(
+              spacing: 8,
               children: [
-                for (var i = row; i < row + 3; i++) ...[
-                  if (i > row) const SizedBox(width: 8),
-                  Expanded(
-                    child: i < tiles.length
-                        ? _StatTile(data: tiles[i])
-                        : const SizedBox.shrink(),
-                  ),
-                ],
+                for (final tile in tiles.skip(row).take(3)) Expanded(child: tile),
               ],
             ),
           ],
@@ -109,74 +96,43 @@ class AttendanceStatsRow extends StatelessWidget {
   }
 }
 
-class _StatTileData {
-  const _StatTileData({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.caption,
-    required this.color,
-  });
+class _TotalWorkingDayCard extends StatelessWidget {
+  const _TotalWorkingDayCard({required this.days});
 
-  final IconData icon;
-  final String label;
-  final String value;
-  final String caption;
-  final Color color;
-}
-
-class _StatTile extends StatelessWidget {
-  const _StatTile({required this.data, this.wide = false});
-
-  final _StatTileData data;
-  final bool wide;
+  final int days;
 
   @override
   Widget build(BuildContext context) {
-    final iconSize = wide ? 34.0 : 26.0;
-    final labelSize = wide ? 12.0 : 10.0;
-    final valueSize = wide ? 22.0 : 16.0;
-    final captionSize = wide ? 11.0 : 10.0;
-
+    const color = Color(0xFF3B82F6);
     return Container(
-      height: wide ? 64 : 60,
-      padding: EdgeInsets.fromLTRB(wide ? 12 : 7, 8, wide ? 12 : 7, 8),
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: wide ? data.color.withValues(alpha: 0.08) : PortalColors.surface,
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: wide
-              ? data.color.withValues(alpha: 0.22)
-              : PortalColors.border,
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
       child: Row(
         children: [
-          if (wide) ...[
-            Container(
-              width: 3,
-              height: 36,
-              decoration: BoxDecoration(
-                color: data.color,
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
           Container(
-            width: iconSize,
-            height: iconSize,
+            width: 3,
+            height: 36,
             decoration: BoxDecoration(
-              color: data.color,
-              borderRadius: BorderRadius.circular(wide ? 10 : 8),
-            ),
-            child: Icon(
-              data.icon,
-              size: wide ? 18 : 14,
-              color: Colors.white,
+              color: color,
+              borderRadius: BorderRadius.circular(99),
             ),
           ),
-          SizedBox(width: wide ? 10 : 6),
+          const SizedBox(width: 10),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.calendar_month_rounded, size: 18, color: color),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -189,12 +145,12 @@ class _StatTile extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          data.label.toUpperCase(),
+                          'TOTAL WORKING DAY',
                           maxLines: 1,
                           style: portalText(
-                            fontSize: labelSize,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: wide ? data.color : PortalColors.muted,
+                            color: color,
                             letterSpacing: 0.2,
                             height: 1.15,
                           ),
@@ -205,10 +161,10 @@ class _StatTile extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        data.value,
+                        '$days',
                         maxLines: 1,
                         style: portalText(
-                          fontSize: valueSize,
+                          fontSize: 22,
                           fontWeight: FontWeight.w800,
                           color: PortalColors.heading,
                           height: 1.1,
@@ -222,10 +178,10 @@ class _StatTile extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    data.caption,
+                    'Days in month',
                     maxLines: 1,
                     style: portalText(
-                      fontSize: captionSize,
+                      fontSize: 11,
                       fontWeight: FontWeight.w500,
                       color: PortalColors.muted,
                       height: 1.15,

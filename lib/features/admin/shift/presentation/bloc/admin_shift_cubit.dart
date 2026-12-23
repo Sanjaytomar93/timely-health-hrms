@@ -7,8 +7,8 @@ import 'package:timelay_health/features/admin/shift/presentation/models/admin_sh
 
 class AdminShiftCubit extends Cubit<AdminShiftState> {
   AdminShiftCubit({AdminShiftRepository? repository})
-      : _repository = repository ?? AdminShiftRepositoryImpl(),
-        super(const AdminShiftInitial());
+    : _repository = repository ?? AdminShiftRepositoryImpl(),
+      super(const AdminShiftInitial());
 
   final AdminShiftRepository _repository;
   DateTime _activeMonth = DateTime(DateTime.now().year, DateTime.now().month);
@@ -48,10 +48,7 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
     }
   }
 
-  void selectPeriod({
-    required DateTime targetMonth,
-    int? targetWeek,
-  }) {
+  void selectPeriod({required DateTime targetMonth, int? targetWeek}) {
     final normalizedMonth = DateTime(targetMonth.year, targetMonth.month);
     _activeMonth = normalizedMonth;
     _activeWeek = targetWeek;
@@ -150,9 +147,8 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
       ...?updatedDatesByMonth[key],
       ...snapshot.weekOffDatesByEmp,
     };
-    final updatedDaysByEmp = Map<String, String>.from(
-      ui.weekOffDaysByEmployee,
-    )..addAll(snapshot.weekOffDaysByEmp);
+    final updatedDaysByEmp = Map<String, String>.from(ui.weekOffDaysByEmployee)
+      ..addAll(snapshot.weekOffDaysByEmp);
 
     final nextUi = ui
         .copyWith(
@@ -178,85 +174,33 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
     );
   }
 
-  void assignShift({
-    required String employeeId,
-    required AdminShiftDefinition shift,
-    required String periodLabel,
-    String workAssignment = '',
-    String weekOffDay = '',
-  }) {
-    final ui = state.ui;
-    final records = List<AdminShiftEmployeeItem>.from(ui.records);
-    final idx = records.indexWhere(
-      (r) => r.employeeId.toLowerCase() == employeeId.toLowerCase(),
-    );
-
-    final shiftCode = shift.shiftType.isNotEmpty
-        ? 'Shift ${shift.shiftType}'
-        : 'Shift';
-
-    if (idx >= 0) {
-      final existing = records[idx];
-      final weekOffChanged =
-          weekOffDay.isNotEmpty && weekOffDay != existing.weekOffDay;
-      records[idx] = existing.copyWith(
-        shiftCode: shiftCode,
-        shiftName: shift.shiftName,
-        shiftMessage: shift.shiftName,
-        timeRange: shift.timeRange,
-        shiftCategory: shift.category,
-        isBrakeShift: shift.isBrakeShift,
-        workAssignment:
-            workAssignment.isNotEmpty ? workAssignment : existing.workAssignment,
-        weekOffDay: weekOffDay.isNotEmpty ? weekOffDay : existing.weekOffDay,
-        weekOffMonthDays:
-            weekOffChanged ? const {} : existing.weekOffMonthDays,
-        assignedPeriodLabel: periodLabel,
-        isAssigned: true,
-        isLive: true,
-      );
-    } else {
-      final emp = ui.allEmployees.firstWhere(
-        (e) => e.employeeId.toLowerCase() == employeeId.toLowerCase(),
-        orElse: () => AdminShiftEmployeeOption(
-          employeeId: employeeId,
-          name: employeeId,
-          department: 'General',
-          designation: 'Staff',
-        ),
-      );
-      final pastel = AdminShiftEmployeeItem.pastelAvatarFor(emp.employeeId);
-      final badge = AdminShiftEmployeeItem.shiftBadgeFor(shift.shiftName);
-      records.insert(
-        0,
-        AdminShiftEmployeeItem(
-          id: 'assign-${emp.employeeId}',
-          employeeId: emp.employeeId,
-          name: emp.name,
-          initials: AdminShiftEmployeeItem.computeInitials(emp.name),
-          designation: emp.designation,
-          shiftCode: shiftCode,
-          shiftName: shift.shiftName,
-          shiftMessage: shift.shiftName,
-          timeRange: shift.timeRange,
-          avatarColor: AdminShiftEmployeeItem.colorFor(emp.employeeId),
-          avatarBg: pastel.$1,
-          avatarFg: pastel.$2,
-          shiftBadgeBg: badge.$1,
-          shiftBadgeText: badge.$2,
-          department: emp.department,
-          isLive: emp.isActive,
-          shiftCategory: shift.category,
-          isBrakeShift: shift.isBrakeShift,
-          workAssignment: workAssignment,
-          weekOffDay: weekOffDay,
-          assignedPeriodLabel: periodLabel,
-          isAssigned: true,
-        ),
-      );
+  Future<ShiftAssignmentResult> assignShift(
+    List<AdminShiftEmployeeOption> employees,
+    Map<String, dynamic> schedule,
+  ) async {
+    final saved = <String>{};
+    String? error;
+    for (final employee in employees) {
+      if (isClosed) break;
+      try {
+        await _repository.assignShift({
+          'employeeId': employee.employeeId,
+          'employeeName': employee.name,
+          ...schedule,
+        });
+        saved.add(employee.employeeId);
+      } catch (e) {
+        final message = e is AdminShiftFailure
+            ? e.message
+            : 'Could not confirm shift assignment.';
+        error = '${employee.employeeId}: $message';
+        break;
+      }
     }
-
-    _emitUpdated(ui: ui, records: records);
+    if (saved.isNotEmpty && !isClosed) {
+      await load(isRefresh: true, targetMonth: _activeMonth, targetWeek: _activeWeek);
+    }
+    return (saved: saved, error: error);
   }
 
   void updateAssignment({
@@ -312,33 +256,20 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
     _emitUpdated(ui: ui, records: records);
   }
 
-  void createShift(AdminShiftDefinition shift) {
-    final ui = state.ui;
-    final exists = ui.availableShifts.any(
-      (s) => s.shiftName.toLowerCase() == shift.shiftName.toLowerCase(),
-    );
-    final updatedShifts = exists
-        ? ui.availableShifts
-            .map(
-              (s) => s.shiftName.toLowerCase() == shift.shiftName.toLowerCase()
-                  ? shift
-                  : s,
-            )
-            .toList()
-        : [shift, ...ui.availableShifts];
-
-    final nextActiveCount = exists
-        ? ui.stats.activeShifts
-        : (ui.stats.activeShifts + 1);
-
-    emit(
-      AdminShiftLoaded(
-        ui: ui.copyWith(
-          availableShifts: updatedShifts,
-          stats: ui.stats.copyWith(activeShifts: nextActiveCount),
-        ),
-      ),
-    );
+  Future<String?> createShift(Map<String, dynamic> payload) async {
+    try {
+      await _repository.createShift(payload);
+    } catch (e) {
+      return e is AdminShiftFailure ? e.message : 'Unable to create shift.';
+    }
+    if (!isClosed) {
+      await load(
+        isRefresh: true,
+        targetMonth: _activeMonth,
+        targetWeek: _activeWeek,
+      );
+    }
+    return null;
   }
 
   void _emitUpdated({

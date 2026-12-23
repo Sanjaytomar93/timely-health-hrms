@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/month_picker.dart';
+import 'package:timelay_health/core/widgets/portal_stat_card.dart';
 import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/payslips/presentation/bloc/payslips_cubit.dart';
 import 'package:timelay_health/features/payslips/presentation/bloc/payslips_state.dart';
@@ -254,127 +255,50 @@ class _PayslipStatsRow extends StatelessWidget {
   final PayslipStatsUiModel stats;
 
   @override
-  Widget build(BuildContext context) {
-    final items = [
-      _Stat(
-        'Total Records',
-        stats.totalRecords,
-        'months',
-        'assets/icons/payslips/ic_records.svg',
-      ),
-      _Stat(
-        'Total Net Pay',
-        stats.totalSalaryLabel,
-        'sum',
-        'assets/icons/payslips/ic_salary.svg',
-      ),
-      _Stat(
-        'Payslips',
-        stats.payslipsCount,
-        'available',
-        'assets/icons/payslips/ic_payslips.svg',
-      ),
-      _Stat(
-        'Avg Salary',
-        stats.avgSalaryLabel,
-        'per month',
-        'assets/icons/payslips/ic_avg_salary.svg',
-      ),
-    ];
-
-    const hPad = 18.0;
-    const gap = 10.0;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final cardWidth = (screenWidth - (hPad * 2) - (gap * 2)) / 3;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: hPad),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(width: gap),
-              _StatCard(item: items[i], width: cardWidth),
-            ],
-          ],
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+    child: Row(
+      spacing: 5,
+      children: [
+        Expanded(
+          child: PortalStatCard(
+            label: 'Total Records',
+            value: stats.totalRecords,
+            caption: 'months',
+            icon: Icons.calendar_month_rounded,
+            color: PortalColors.brand,
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _Stat {
-  const _Stat(this.label, this.value, this.subtitle, this.icon);
-  final String label;
-  final String value;
-  final String subtitle;
-  final String icon;
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({required this.item, required this.width});
-  final _Stat item;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(13, 13, 10, 12),
-      decoration: BoxDecoration(
-        color: PortalColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: PortalColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+        Expanded(
+          child: PortalStatCard(
+            label: 'Total Net Pay',
+            value: stats.totalSalaryLabel,
+            caption: 'sum',
+            icon: Icons.account_balance_wallet_outlined,
+            color: const Color(0xFF00684C),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SvgPicture.asset(item.icon, width: 28, height: 28),
-          const SizedBox(height: 8),
-          Text(
-            item.label.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: portalText(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w700,
-              color: PortalColors.muted,
-              letterSpacing: 0.4,
-              height: 1.15,
-            ),
+        ),
+        Expanded(
+          child: PortalStatCard(
+            label: 'Payslips',
+            value: stats.payslipsCount,
+            caption: 'available',
+            icon: Icons.receipt_long_rounded,
+            color: const Color(0xFF7134D7),
           ),
-          Text(
-            item.value,
-            style: portalText(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: PortalColors.green,
-              height: 1.2,
-            ),
+        ),
+        Expanded(
+          child: PortalStatCard(
+            label: 'Avg Salary',
+            value: stats.avgSalaryLabel,
+            caption: 'per month',
+            icon: Icons.trending_up_rounded,
+            color: const Color(0xFFBD4B08),
           ),
-          Text(
-            item.subtitle,
-            style: portalText(
-              fontSize: 9.5,
-              color: PortalColors.muted,
-              height: 1.15,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 class _PayslipFiltersCard extends StatefulWidget {

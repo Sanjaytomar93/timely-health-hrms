@@ -5,6 +5,7 @@ import 'package:timelay_health/core/routes/app_routes.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/employee_bottom_nav.dart';
@@ -20,6 +21,94 @@ class AdminEventsScreen extends StatefulWidget {
   State<AdminEventsScreen> createState() => _AdminEventsScreenState();
 }
 
+class _AdminEventsShimmer extends StatelessWidget {
+  const _AdminEventsShimmer();
+
+  @override
+  Widget build(BuildContext context) => const Shimmer(
+    baseColor: Color(0xFFE4E1EF),
+    highlightColor: Color(0xFFF8F7FC),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ShimmerBox(width: double.infinity, height: 122, radius: 22),
+        SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 84, radius: 16)),
+            SizedBox(width: 12),
+            Expanded(child: ShimmerBox(height: 84, radius: 16)),
+          ],
+        ),
+        SizedBox(height: 14),
+        ShimmerBox(width: double.infinity, height: 46, radius: 14),
+        SizedBox(height: 12),
+        Row(
+          children: [
+            ShimmerBox(width: 78, height: 36, radius: 18),
+            SizedBox(width: 8),
+            ShimmerBox(width: 102, height: 36, radius: 18),
+            SizedBox(width: 8),
+            ShimmerBox(width: 88, height: 36, radius: 18),
+          ],
+        ),
+        SizedBox(height: 18),
+        Row(
+          children: [
+            ShimmerBox(width: 178, height: 15, radius: 5),
+            Spacer(),
+            ShimmerBox(width: 42, height: 22, radius: 10),
+          ],
+        ),
+        SizedBox(height: 12),
+        _AdminEventCardShimmer(),
+        SizedBox(height: 10),
+        _AdminEventCardShimmer(),
+        SizedBox(height: 10),
+        _AdminEventCardShimmer(),
+      ],
+    ),
+  );
+}
+
+class _AdminEventCardShimmer extends StatelessWidget {
+  const _AdminEventCardShimmer();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      border: Border.all(color: PortalColors.border),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: const Column(
+      children: [
+        Row(
+          children: [
+            ShimmerBox(width: 46, height: 46, radius: 14),
+            SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 148, height: 14, radius: 5),
+                  SizedBox(height: 7),
+                  ShimmerBox(width: 106, height: 10, radius: 4),
+                ],
+              ),
+            ),
+            ShimmerBox(width: 54, height: 22, radius: 10),
+          ],
+        ),
+        SizedBox(height: 13),
+        ShimmerBox(width: double.infinity, height: 10, radius: 4),
+        SizedBox(height: 8),
+        ShimmerBox(width: 184, height: 10, radius: 4),
+      ],
+    ),
+  );
+}
+
 class _AdminEventsScreenState extends State<AdminEventsScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
@@ -31,12 +120,23 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
   String? _error;
   String _searchQuery = '';
   CelebrationType? _selectedTypeFilter;
-  int? _selectedMonthIndex = DateTime.now().month; // 1-based (null = All Months)
+  int? _selectedMonthIndex =
+      DateTime.now().month; // 1-based (null = All Months)
   int _selectedYear = DateTime.now().year;
 
   final List<String> _monthNames = const [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   @override
@@ -87,7 +187,8 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
 
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
-        final match = e.name.toLowerCase().contains(q) ||
+        final match =
+            e.name.toLowerCase().contains(q) ||
             e.employeeCode.toLowerCase().contains(q) ||
             e.role.toLowerCase().contains(q) ||
             e.department.toLowerCase().contains(q);
@@ -262,9 +363,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(
-                            'Wishes sent to ${event.name}! 🎉',
-                          ),
+                          content: Text('Wishes sent to ${event.name}! 🎉'),
                           behavior: SnackBarBehavior.floating,
                           duration: const Duration(seconds: 2),
                         ),
@@ -321,10 +420,16 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
             ),
             const SizedBox(height: 14),
             ListTile(
-              leading: const Icon(Icons.all_inclusive_rounded, color: PortalColors.brand),
+              leading: const Icon(
+                Icons.all_inclusive_rounded,
+                color: PortalColors.brand,
+              ),
               title: const Text('Show All Celebrations'),
               trailing: _selectedTypeFilter == null
-                  ? const Icon(Icons.check_circle_rounded, color: PortalColors.brand)
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      color: PortalColors.brand,
+                    )
                   : null,
               onTap: () {
                 setState(() => _selectedTypeFilter = null);
@@ -332,10 +437,16 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.cake_outlined, color: Color(0xFFE11D48)),
+              leading: const Icon(
+                Icons.cake_outlined,
+                color: Color(0xFFE11D48),
+              ),
               title: const Text('Birthdays Only'),
               trailing: _selectedTypeFilter == CelebrationType.birthday
-                  ? const Icon(Icons.check_circle_rounded, color: Color(0xFFE11D48))
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFFE11D48),
+                    )
                   : null,
               onTap: () {
                 setState(() => _selectedTypeFilter = CelebrationType.birthday);
@@ -343,13 +454,21 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined, color: Color(0xFFD97706)),
+              leading: const Icon(
+                Icons.workspace_premium_outlined,
+                color: Color(0xFFD97706),
+              ),
               title: const Text('Anniversaries Only'),
               trailing: _selectedTypeFilter == CelebrationType.anniversary
-                  ? const Icon(Icons.check_circle_rounded, color: Color(0xFFD97706))
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFFD97706),
+                    )
                   : null,
               onTap: () {
-                setState(() => _selectedTypeFilter = CelebrationType.anniversary);
+                setState(
+                  () => _selectedTypeFilter = CelebrationType.anniversary,
+                );
                 Navigator.pop(ctx);
               },
             ),
@@ -375,9 +494,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
           statusBarColor: PortalColors.brand,
           child: Column(
             children: [
-              _TopBar(
-                onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
-              ),
+              _TopBar(onMenuTap: () => _scaffoldKey.currentState?.openDrawer()),
               Expanded(
                 child: RefreshIndicator(
                   color: PortalColors.brand,
@@ -386,32 +503,28 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      _buildTotalEventsCard(),
-                      const SizedBox(height: 12),
-                      _buildTwoStatCards(),
-                      const SizedBox(height: 14),
-                      _buildSearchBar(),
-                      const SizedBox(height: 12),
-                      _buildFilterPillsRow(),
-                      const SizedBox(height: 18),
-                      _buildUpcomingCelebrationsSectionHeader(),
-                      const SizedBox(height: 12),
                       if (_loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              color: PortalColors.brand,
-                              strokeWidth: 2.5,
-                            ),
+                        const _AdminEventsShimmer()
+                      else ...[
+                        _buildTotalEventsCard(),
+                        const SizedBox(height: 12),
+                        _buildTwoStatCards(),
+                        const SizedBox(height: 14),
+                        _buildSearchBar(),
+                        const SizedBox(height: 12),
+                        _buildFilterPillsRow(),
+                        const SizedBox(height: 18),
+                        _buildUpcomingCelebrationsSectionHeader(),
+                        const SizedBox(height: 12),
+                        if (_error != null && _allEvents.isEmpty)
+                          _buildErrorState(_error!)
+                        else if (filtered.isEmpty)
+                          _buildEmptyState()
+                        else
+                          ...filtered.map(
+                            (event) => _buildCelebrationCard(event),
                           ),
-                        )
-                      else if (_error != null && _allEvents.isEmpty)
-                        _buildErrorState(_error!)
-                      else if (filtered.isEmpty)
-                        _buildEmptyState()
-                      else
-                        ...filtered.map((event) => _buildCelebrationCard(event)),
+                      ],
                     ],
                   ),
                 ),
@@ -595,8 +708,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
             onTap: () {
               HapticFeedback.lightImpact();
               setState(() {
-                _selectedTypeFilter =
-                    isBdaySelected ? null : CelebrationType.birthday;
+                _selectedTypeFilter = isBdaySelected
+                    ? null
+                    : CelebrationType.birthday;
               });
             },
             child: AnimatedContainer(
@@ -681,8 +795,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
             onTap: () {
               HapticFeedback.lightImpact();
               setState(() {
-                _selectedTypeFilter =
-                    isAnnivSelected ? null : CelebrationType.anniversary;
+                _selectedTypeFilter = isAnnivSelected
+                    ? null
+                    : CelebrationType.anniversary;
               });
             },
             child: AnimatedContainer(
@@ -784,11 +899,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
       alignment: Alignment.center,
       child: Row(
         children: [
-          const Icon(
-            Icons.search_rounded,
-            size: 20,
-            color: Color(0xFF94A3B8),
-          ),
+          const Icon(Icons.search_rounded, size: 20, color: Color(0xFF94A3B8)),
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
@@ -796,10 +907,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
               onChanged: (val) {
                 setState(() => _searchQuery = val);
               },
-              style: portalText(
-                fontSize: 13,
-                color: const Color(0xFF0F172A),
-              ),
+              style: portalText(fontSize: 13, color: const Color(0xFF0F172A)),
               decoration: InputDecoration(
                 hintText: 'Search by name, ID or department...',
                 hintStyle: portalText(
@@ -910,7 +1018,10 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                 },
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: _selectedMonthIndex == null
@@ -1116,9 +1227,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
               height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: isAllSelected
-                    ? const Color(0xFF1E143E)
-                    : Colors.white,
+                color: isAllSelected ? const Color(0xFF1E143E) : Colors.white,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: isAllSelected
@@ -1141,7 +1250,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                     style: portalText(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: isAllSelected ? Colors.white : const Color(0xFF334155),
+                      color: isAllSelected
+                          ? Colors.white
+                          : const Color(0xFF334155),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -1179,8 +1290,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
           child: GestureDetector(
             onTap: () {
               setState(() {
-                _selectedTypeFilter =
-                    isBdaySelected ? null : CelebrationType.birthday;
+                _selectedTypeFilter = isBdaySelected
+                    ? null
+                    : CelebrationType.birthday;
               });
             },
             child: AnimatedContainer(
@@ -1208,7 +1320,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                     style: portalText(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: isBdaySelected ? Colors.white : const Color(0xFFE11D48),
+                      color: isBdaySelected
+                          ? Colors.white
+                          : const Color(0xFFE11D48),
                     ),
                   ),
                   const SizedBox(width: 3),
@@ -1246,8 +1360,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
           child: GestureDetector(
             onTap: () {
               setState(() {
-                _selectedTypeFilter =
-                    isAnnivSelected ? null : CelebrationType.anniversary;
+                _selectedTypeFilter = isAnnivSelected
+                    ? null
+                    : CelebrationType.anniversary;
               });
             },
             child: AnimatedContainer(
@@ -1275,7 +1390,9 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
                     style: portalText(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: isAnnivSelected ? Colors.white : const Color(0xFFB45309),
+                      color: isAnnivSelected
+                          ? Colors.white
+                          : const Color(0xFFB45309),
                     ),
                   ),
                   const SizedBox(width: 3),
@@ -1351,237 +1468,236 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: event.avatarBg,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            event.initials,
-                            style: portalText(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: event.avatarTextColor,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      event.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: portalText(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: const Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      event.employeeCode,
-                                      style: portalText(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF64748B),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Row(
-                                children: [
-                                  Icon(
-                                    event.role.toLowerCase().contains('developer')
-                                        ? Icons.code_rounded
-                                        : Icons.business_center_outlined,
-                                    size: 13,
-                                    color: const Color(0xFF94A3B8),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    event.role,
-                                    style: portalText(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isBday
-                                ? const Color(0xFFEDE9FE)
-                                : const Color(0xFFD1FAE5),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isBday
-                                  ? const Color(0xFFC4B5FD)
-                                  : const Color(0xFF6EE7B7),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: isBday
-                                      ? const Color(0xFF7C3AED)
-                                      : const Color(0xFF047857),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 4.5),
-                              Text(
-                                isBday
-                                    ? 'BIRTHDAY'
-                                    : '${event.anniversaryYears ?? 1} ${event.anniversaryYears == 1 ? "YR" : "YRS"} ANNIV',
-                                style: portalText(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: isBday
-                                      ? const Color(0xFF7C3AED)
-                                      : const Color(0xFF047857),
-                                  letterSpacing: 0.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: event.avatarBg,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    event.initials,
+                    style: portalText(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: event.avatarTextColor,
                     ),
-
-                    const SizedBox(height: 14),
-
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 13,
-                          color: Color(0xFF64748B),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          event.formattedDate,
-                          style: portalText(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF334155),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isBday
-                                ? const Color(0xFFF1F5F9)
-                                : const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.access_time_rounded,
-                                size: 11,
-                                color: isBday
-                                    ? const Color(0xFF64748B)
-                                    : const Color(0xFFB45309),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                event.relativeDaysText,
-                                style: portalText(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isBday
-                                      ? const Color(0xFF475569)
-                                      : const Color(0xFFB45309),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        const Spacer(),
-
-                        Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: isBday
-                                  ? const Color(0xFFE11D48)
-                                  : const Color(0xFFF59E0B),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: (isBday
-                                          ? const Color(0xFFE11D48)
-                                          : const Color(0xFFF59E0B))
-                                      .withValues(alpha: 0.35),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              isBday
-                                  ? Icons.cake_rounded
-                                  : Icons.auto_awesome_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            );
+                const SizedBox(width: 12),
+
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              event.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: portalText(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              event.employeeCode,
+                              style: portalText(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(
+                            event.role.toLowerCase().contains('developer')
+                                ? Icons.code_rounded
+                                : Icons.business_center_outlined,
+                            size: 13,
+                            color: const Color(0xFF94A3B8),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            event.role,
+                            style: portalText(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isBday
+                        ? const Color(0xFFEDE9FE)
+                        : const Color(0xFFD1FAE5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isBday
+                          ? const Color(0xFFC4B5FD)
+                          : const Color(0xFF6EE7B7),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: isBday
+                              ? const Color(0xFF7C3AED)
+                              : const Color(0xFF047857),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4.5),
+                      Text(
+                        isBday
+                            ? 'BIRTHDAY'
+                            : '${event.anniversaryYears ?? 1} ${event.anniversaryYears == 1 ? "YR" : "YRS"} ANNIV',
+                        style: portalText(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: isBday
+                              ? const Color(0xFF7C3AED)
+                              : const Color(0xFF047857),
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 14),
+
+            Row(
+              children: [
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 13,
+                  color: Color(0xFF64748B),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  event.formattedDate,
+                  style: portalText(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF334155),
+                  ),
+                ),
+                const SizedBox(width: 10),
+
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isBday
+                        ? const Color(0xFFF1F5F9)
+                        : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: 11,
+                        color: isBday
+                            ? const Color(0xFF64748B)
+                            : const Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        event.relativeDaysText,
+                        style: portalText(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: isBday
+                              ? const Color(0xFF475569)
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const Spacer(),
+
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: isBday
+                        ? const Color(0xFFE11D48)
+                        : const Color(0xFFF59E0B),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color:
+                            (isBday
+                                    ? const Color(0xFFE11D48)
+                                    : const Color(0xFFF59E0B))
+                                .withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    isBday ? Icons.cake_rounded : Icons.auto_awesome_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildErrorState(String message) {
@@ -1590,7 +1706,11 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
       alignment: Alignment.center,
       child: Column(
         children: [
-          const Icon(Icons.cloud_off_rounded, size: 36, color: Color(0xFFE11D48)),
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: 36,
+            color: Color(0xFFE11D48),
+          ),
           const SizedBox(height: 12),
           Text(
             message,
@@ -1644,10 +1764,7 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
           const SizedBox(height: 4),
           Text(
             'Try adjusting your search or filter options',
-            style: portalText(
-              fontSize: 12,
-              color: const Color(0xFF94A3B8),
-            ),
+            style: portalText(fontSize: 12, color: const Color(0xFF94A3B8)),
           ),
         ],
       ),

@@ -91,6 +91,14 @@ class HomeSideDrawer extends StatefulWidget {
 }
 
 class _HomeSideDrawerState extends State<HomeSideDrawer> {
+  static const _requestRoutes = {
+    AppRoutes.leaveList,
+    AppRoutes.leaves,
+    AppRoutes.adminOtClaims,
+    AppRoutes.adminCompOffRequests,
+    AppRoutes.adminPermissionRequests,
+  };
+
   final Set<String> _expanded = {};
   bool _initializedRoute = false;
   int _pendingLeaveCount = 0;
@@ -154,8 +162,9 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.todayAttendance ||
           currentRoute == AppRoutes.absentToday ||
           currentRoute == AppRoutes.lateToday ||
-          currentRoute == AppRoutes.workRoster ||
-          (isHome && EmployeeHomeShell.tabIndex.value == 1)) {
+          (!(AuthSession.currentEmployee?.isAdmin ?? false) &&
+              (currentRoute == AppRoutes.workRoster ||
+                  (isHome && EmployeeHomeShell.tabIndex.value == 1)))) {
         _expanded.add('attendance');
         _attendanceAutoExpanded = true;
       } else if (currentRoute == AppRoutes.adminShift ||
@@ -164,9 +173,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           currentRoute == AppRoutes.payrollDashboard ||
           currentRoute == AppRoutes.employeePayroll) {
         _expanded.add('admin');
-      } else if (currentRoute == AppRoutes.leaveList ||
-          currentRoute == AppRoutes.leaves ||
-          currentRoute == AppRoutes.adminOtClaims) {
+      } else if (_requestRoutes.contains(currentRoute)) {
         _expanded.add('requests');
       } else if (currentRoute == AppRoutes.opManagement ||
           currentRoute == AppRoutes.opDashboard ||
@@ -301,9 +308,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
           AppRoutes.absentToday,
           AppRoutes.lateToday,
           AppRoutes.employeeList,
-          AppRoutes.leaveList,
-          AppRoutes.adminOtClaims,
-          AppRoutes.leaves,
+          ..._requestRoutes,
           AppRoutes.workRoster,
           AppRoutes.adminShift,
           AppRoutes.payrollDashboard,
@@ -478,7 +483,7 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
       ),
       _ExpandableMenuCard(
         title: 'Requests',
-        subtitle: 'Leave & overtime claims',
+        subtitle: 'Leave, permission & overtime',
         icon: Icons.article_outlined,
         iconBg: const Color(0xFFFEF3C7),
         iconColor: const Color(0xFFD97706),
@@ -520,6 +525,16 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
             title: 'OT Claims',
             isSelected: currentRoute == AppRoutes.adminOtClaims,
             onTap: () => _open(route: AppRoutes.adminOtClaims),
+          ),
+          _SubTile(
+            title: 'Comp-off Requests',
+            isSelected: currentRoute == AppRoutes.adminCompOffRequests,
+            onTap: () => _open(route: AppRoutes.adminCompOffRequests),
+          ),
+          _SubTile(
+            title: 'Permission Requests',
+            isSelected: currentRoute == AppRoutes.adminPermissionRequests,
+            onTap: () => _open(route: AppRoutes.adminPermissionRequests),
           ),
         ],
       ),
@@ -820,8 +835,9 @@ class _HomeSideDrawerState extends State<HomeSideDrawer> {
         currentRoute == AppRoutes.todayAttendance ||
         currentRoute == AppRoutes.absentToday ||
         currentRoute == AppRoutes.lateToday ||
-        currentRoute == AppRoutes.workRoster ||
-        (isHomeActive && EmployeeHomeShell.tabIndex.value == 1);
+        (!(AuthSession.currentEmployee?.isAdmin ?? false) &&
+            (currentRoute == AppRoutes.workRoster ||
+                (isHomeActive && EmployeeHomeShell.tabIndex.value == 1)));
 
     if (!need) {
       _attendanceDismissed = false;

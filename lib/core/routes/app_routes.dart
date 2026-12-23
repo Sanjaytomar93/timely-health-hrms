@@ -9,7 +9,9 @@ import 'package:timelay_health/features/admin/attendance/presentation/screens/to
 import 'package:timelay_health/features/admin/employees/presentation/screens/employee_list_screen.dart';
 import 'package:timelay_health/features/admin/expense/presentation/screens/admin_expense_management_screen.dart';
 import 'package:timelay_health/features/admin/other_expense/presentation/screens/admin_other_expense_screen.dart';
+import 'package:timelay_health/features/admin/comp_off_requests/presentation/screens/admin_comp_off_requests_screen.dart';
 import 'package:timelay_health/features/admin/ot_claims/presentation/screens/admin_ot_claims_screen.dart';
+import 'package:timelay_health/features/admin/permissions/presentation/screens/admin_permission_requests_screen.dart';
 import 'package:timelay_health/features/admin/leaves/presentation/screens/admin_leave_requests_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/employee_payroll_screen.dart';
 import 'package:timelay_health/features/admin/payroll/presentation/screens/payroll_overview_screen.dart';
@@ -93,6 +95,8 @@ abstract final class AppRoutes {
   static const lateToday = '/admin/late-today';
   static const leaveList = '/admin/leave-list';
   static const adminOtClaims = '/admin/ot-claims';
+  static const adminCompOffRequests = '/admin/comp-off-requests';
+  static const adminPermissionRequests = '/admin/permission-requests';
   static const payrollDashboard = '/admin/payroll-dashboard';
   static const employeePayroll = '/admin/employee-payroll';
   static const adminShift = '/admin/shift';
@@ -405,6 +409,18 @@ abstract final class AppRoutes {
       case adminOtClaims:
         return MaterialPageRoute<void>(
           builder: (_) => const AdminOtClaimsScreen(),
+          settings: settings,
+        );
+
+      case adminCompOffRequests:
+        return MaterialPageRoute<void>(
+          builder: (_) => const AdminCompOffRequestsScreen(),
+          settings: settings,
+        );
+
+      case adminPermissionRequests:
+        return MaterialPageRoute<void>(
+          builder: (_) => const AdminPermissionRequestsScreen(),
           settings: settings,
         );
 

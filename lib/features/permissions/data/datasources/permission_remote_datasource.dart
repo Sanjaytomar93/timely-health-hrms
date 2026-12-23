@@ -2,46 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:timelay_health/features/permissions/data/endpoints/permission_endpoints.dart';
+import 'package:timelay_health/features/permissions/data/models/permission_record_model.dart';
 
 class PermissionRequestException implements Exception {
   const PermissionRequestException(this.message);
 
   final String message;
-}
-
-class PermissionRecordModel {
-  const PermissionRecordModel({
-    required this.id,
-    required this.employeeId,
-    required this.employeeName,
-    required this.reason,
-    required this.duration,
-    required this.status,
-    required this.createdAt,
-  });
-
-  final String id;
-  final String employeeId;
-  final String employeeName;
-  final String reason;
-  final int duration;
-  final String status;
-  final DateTime? createdAt;
-
-  factory PermissionRecordModel.fromJson(Map<String, dynamic> json) {
-    final rawDuration = json['duration'];
-    return PermissionRecordModel(
-      id: (json['_id'] ?? json['id'])?.toString() ?? '',
-      employeeId: json['employeeId']?.toString() ?? '',
-      employeeName: json['employeeName']?.toString() ?? '',
-      reason: json['reason']?.toString() ?? '',
-      duration: rawDuration is num
-          ? rawDuration.toInt()
-          : int.tryParse(rawDuration?.toString() ?? '') ?? 0,
-      status: json['status']?.toString() ?? 'PENDING',
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
-    );
-  }
 }
 
 class PermissionRemoteDataSource {
@@ -118,6 +84,7 @@ class PermissionRemoteDataSource {
       );
     }
 
+    if (response.statusCode == 204) return const [];
     final body = _decodeJson(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw PermissionRequestException(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
+import 'package:timelay_health/core/widgets/portal_stat_card.dart';
 
 class Shimmer extends StatefulWidget {
   const Shimmer({
@@ -535,25 +536,9 @@ class AttendanceShimmer extends StatelessWidget {
                     SizedBox(height: 12),
                     ShimmerBox(width: double.infinity, height: 64, radius: 12),
                     SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                        SizedBox(width: 8),
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                        SizedBox(width: 8),
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                      ],
-                    ),
+                    _StatShimmerRow(count: 3, spacing: 8),
                     SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                        SizedBox(width: 8),
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                        SizedBox(width: 8),
-                        Expanded(child: ShimmerBox(height: 60, radius: 12)),
-                      ],
-                    ),
+                    _StatShimmerRow(count: 3, spacing: 8),
                   ],
                 ),
               ),
@@ -625,6 +610,24 @@ class AttendanceShimmer extends StatelessWidget {
       ),
     );
   }
+}
+
+class _StatShimmerRow extends StatelessWidget {
+  const _StatShimmerRow({required this.count, required this.spacing});
+
+  final int count;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: spacing,
+    children: [
+      for (var i = 0; i < count; i++)
+        const Expanded(
+          child: ShimmerBox(height: PortalStatCard.height, radius: 12),
+        ),
+    ],
+  );
 }
 
 class _AttendanceCardBone extends StatelessWidget {
@@ -822,25 +825,12 @@ class PayslipsShimmer extends StatelessWidget {
                 ],
               ),
             ),
-            SizedBox(height: 14),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  _PayslipStatBone(),
-                  SizedBox(width: 10),
-                  _PayslipStatBone(),
-                  SizedBox(width: 10),
-                  _PayslipStatBone(),
-                  SizedBox(width: 10),
-                  _PayslipStatBone(),
-                ],
-              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(18, 10, 18, 0),
+              child: _StatShimmerRow(count: 4, spacing: 5),
             ),
             Padding(
-              padding: EdgeInsets.fromLTRB(18, 14, 18, 0),
+              padding: EdgeInsets.fromLTRB(18, 10, 18, 0),
               child: _PayslipFiltersBone(),
             ),
             Padding(
@@ -860,35 +850,6 @@ class PayslipsShimmer extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _PayslipStatBone extends StatelessWidget {
-  const _PayslipStatBone();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 128,
-      padding: const EdgeInsets.fromLTRB(13, 13, 10, 12),
-      decoration: BoxDecoration(
-        color: PortalColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: PortalColors.border),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ShimmerBox(width: 28, height: 28, radius: 8),
-          SizedBox(height: 10),
-          ShimmerBox(width: 72, height: 9, radius: 4),
-          SizedBox(height: 6),
-          ShimmerBox(width: 56, height: 16, radius: 5),
-          SizedBox(height: 4),
-          ShimmerBox(width: 48, height: 9, radius: 4),
-        ],
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
+import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/auth/data/auth_session.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
 import 'package:timelay_health/features/dashboard/presentation/widgets/employee_bottom_nav.dart';
@@ -21,6 +22,90 @@ class MyEventsScreen extends StatefulWidget {
 
   @override
   State<MyEventsScreen> createState() => _MyEventsScreenState();
+}
+
+class _MyEventsShimmer extends StatelessWidget {
+  const _MyEventsShimmer();
+
+  @override
+  Widget build(BuildContext context) => const Shimmer(
+    baseColor: Color(0xFFE4E1EF),
+    highlightColor: Color(0xFFF8F7FC),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ShimmerBox(width: double.infinity, height: 156, radius: 20),
+        SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 72, radius: 14)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 72, radius: 14)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 72, radius: 14)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 72, radius: 14)),
+          ],
+        ),
+        SizedBox(height: 12),
+        ShimmerBox(width: double.infinity, height: 46, radius: 12),
+        SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 42, radius: 12)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 42, radius: 12)),
+          ],
+        ),
+        SizedBox(height: 12),
+        Row(
+          children: [
+            ShimmerBox(width: 122, height: 13, radius: 5),
+            SizedBox(width: 6),
+            ShimmerBox(width: 24, height: 18, radius: 8),
+          ],
+        ),
+        SizedBox(height: 8),
+        _MyEventCardShimmer(),
+        SizedBox(height: 8),
+        _MyEventCardShimmer(),
+        SizedBox(height: 8),
+        _MyEventCardShimmer(),
+      ],
+    ),
+  );
+}
+
+class _MyEventCardShimmer extends StatelessWidget {
+  const _MyEventCardShimmer();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      border: Border.all(color: PortalColors.border),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: const Row(
+      children: [
+        ShimmerBox(width: 42, height: 42, radius: 13),
+        SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ShimmerBox(width: 150, height: 14, radius: 5),
+              SizedBox(height: 7),
+              ShimmerBox(width: 118, height: 10, radius: 4),
+              SizedBox(height: 7),
+              ShimmerBox(width: 74, height: 18, radius: 9),
+            ],
+          ),
+        ),
+        ShimmerBox(width: 32, height: 32, radius: 9),
+      ],
+    ),
+  );
 }
 
 class _MyEventsScreenState extends State<MyEventsScreen> {
@@ -186,104 +271,106 @@ class _MyEventsScreenState extends State<MyEventsScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                     children: [
-                      _SpotlightCard(
-                        event: _spotlight,
-                        loading: _loading,
-                        onAdd: () => _openForm(),
-                      ),
-                      const SizedBox(height: 12),
-                      _StatsRow(
-                        total: _events.length,
-                        upcoming: _count(EventStatus.upcoming),
-                        today: _count(EventStatus.today),
-                        completed: _count(EventStatus.completed),
-                        selected: _status,
-                        onSelect: (s) => setState(() => _status = s),
-                      ),
-                      const SizedBox(height: 12),
-                      _SearchBar(
-                        controller: _searchController,
-                        onChanged: (v) => setState(() => _query = v),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TypeFilterDropdown(
-                              selected: _type,
-                              onChanged: (t) => setState(() => _type = t),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _AddNewInlineButton(
-                              onTap: () => _openForm(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.event_note_outlined,
-                            size: 14,
-                            color: Color(0xFF64748B),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'MY CELEBRATIONS',
-                            style: portalText(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF64748B),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${visible.length}',
-                              style: portalText(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: const Color(0xFF475569),
+                      if (_loading)
+                        const _MyEventsShimmer()
+                      else ...[
+                        _SpotlightCard(
+                          event: _spotlight,
+                          loading: false,
+                          onAdd: () => _openForm(),
+                        ),
+                        const SizedBox(height: 12),
+                        _StatsRow(
+                          total: _events.length,
+                          upcoming: _count(EventStatus.upcoming),
+                          today: _count(EventStatus.today),
+                          completed: _count(EventStatus.completed),
+                          selected: _status,
+                          onSelect: (s) => setState(() => _status = s),
+                        ),
+                        const SizedBox(height: 12),
+                        _SearchBar(
+                          controller: _searchController,
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _TypeFilterDropdown(
+                                selected: _type,
+                                onChanged: (t) => setState(() => _type = t),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_loading)
-                        const _LoadingList()
-                      else if (_error != null && _events.isEmpty)
-                        _ErrorState(message: _error!, onRetry: _load)
-                      else if (visible.isEmpty)
-                        _EmptyState(
-                          filtered: _events.isNotEmpty,
-                          onAdd: () => _openForm(),
-                        )
-                      else
-                        for (var i = 0; i < visible.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 8),
-                          _AnimatedEntry(
-                            key: ValueKey(visible[i].id),
-                            index: i,
-                            child: _EventCard(
-                              event: visible[i],
-                              onEdit: () => _openForm(visible[i]),
-                              onDelete: () => _delete(visible[i]),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _AddNewInlineButton(
+                                onTap: () => _openForm(),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.event_note_outlined,
+                              size: 14,
+                              color: Color(0xFF64748B),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'MY CELEBRATIONS',
+                              style: portalText(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF64748B),
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${visible.length}',
+                                style: portalText(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (_error != null && _events.isEmpty)
+                          _ErrorState(message: _error!, onRetry: _load)
+                        else if (visible.isEmpty)
+                          _EmptyState(
+                            filtered: _events.isNotEmpty,
+                            onAdd: () => _openForm(),
+                          )
+                        else
+                          for (var i = 0; i < visible.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            _AnimatedEntry(
+                              key: ValueKey(visible[i].id),
+                              index: i,
+                              child: _EventCard(
+                                event: visible[i],
+                                onEdit: () => _openForm(visible[i]),
+                                onDelete: () => _delete(visible[i]),
+                              ),
+                            ),
+                          ],
+                      ],
                     ],
                   ),
                 ),
@@ -395,11 +482,7 @@ class _SpotlightCard extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF1E143E),
-            Color(0xFF2A1550),
-            Color(0xFF381A6B),
-          ],
+          colors: [Color(0xFF1E143E), Color(0xFF2A1550), Color(0xFF381A6B)],
         ),
         boxShadow: [
           BoxShadow(
@@ -483,16 +566,18 @@ class _SpotlightCard extends StatelessWidget {
                           vertical: 3.5,
                         ),
                         decoration: BoxDecoration(
-                          color: (days == 0
-                                  ? const Color(0xFFF59E0B)
-                                  : const Color(0xFF34D399))
-                              .withValues(alpha: 0.22),
+                          color:
+                              (days == 0
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xFF34D399))
+                                  .withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: (days == 0
-                                    ? const Color(0xFFF59E0B)
-                                    : const Color(0xFF34D399))
-                                .withValues(alpha: 0.5),
+                            color:
+                                (days == 0
+                                        ? const Color(0xFFF59E0B)
+                                        : const Color(0xFF34D399))
+                                    .withValues(alpha: 0.5),
                             width: 0.8,
                           ),
                         ),
@@ -579,7 +664,9 @@ class _SpotlightCard extends StatelessWidget {
                         children: [
                           Text(
                             e?.title ??
-                                (loading ? 'Loading…' : 'Plan your first event'),
+                                (loading
+                                    ? 'Loading…'
+                                    : 'Plan your first event'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: portalText(
@@ -901,10 +988,7 @@ class _SearchBar extends StatelessWidget {
 }
 
 class _TypeFilterDropdown extends StatelessWidget {
-  const _TypeFilterDropdown({
-    required this.selected,
-    required this.onChanged,
-  });
+  const _TypeFilterDropdown({required this.selected, required this.onChanged});
 
   final EventType? selected;
   final ValueChanged<EventType?> onChanged;
@@ -995,10 +1079,7 @@ class _TypeFilterDropdown extends StatelessWidget {
 }
 
 class _TypePickerSheet extends StatelessWidget {
-  const _TypePickerSheet({
-    required this.selected,
-    required this.onPick,
-  });
+  const _TypePickerSheet({required this.selected, required this.onPick});
 
   final EventType? selected;
   final ValueChanged<EventType?> onPick;
@@ -1039,10 +1120,7 @@ class _TypePickerSheet extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Choose an event category',
-              style: portalText(
-                fontSize: 12,
-                color: PortalColors.muted,
-              ),
+              style: portalText(fontSize: 12, color: PortalColors.muted),
             ),
             const SizedBox(height: 14),
             GridView.builder(
@@ -1462,39 +1540,6 @@ class _CardMenu extends StatelessWidget {
   );
 }
 
-class _LoadingList extends StatelessWidget {
-  const _LoadingList();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          Container(
-            height: 72,
-            decoration: BoxDecoration(
-              color: PortalColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: PortalColors.border),
-            ),
-            child: const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: PortalColors.brandLight,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.filtered, required this.onAdd});
 
@@ -1600,7 +1645,6 @@ class _ErrorState extends StatelessWidget {
     );
   }
 }
-
 
 class _DeleteDialog extends StatelessWidget {
   const _DeleteDialog({required this.event});

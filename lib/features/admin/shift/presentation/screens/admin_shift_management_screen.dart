@@ -37,7 +37,6 @@ class _AdminShiftManagementScreenState
   static const int _pageSize = 10;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final GlobalKey _quickAssignKey = GlobalKey();
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late final AdminShiftCubit _cubit;
@@ -45,13 +44,12 @@ class _AdminShiftManagementScreenState
   String _deptFilter = 'All Departments';
   String _desigFilter = 'All Designations';
   String _shiftFilter = 'All Shifts';
-  bool _onlyUnassigned = false;
+  bool get _onlyUnassigned => _shiftFilter == 'Unassigned';
 
   ShiftManagementTab _activeTab = ShiftManagementTab.schedule;
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   bool _isMonthlyPeriod = true;
   int _selectedWeek = 1;
-  bool _highlightQuickAssign = false;
   int _visibleCount = _pageSize;
   bool _isLoadingMore = false;
 
@@ -134,21 +132,18 @@ class _AdminShiftManagementScreenState
     return '${_shortMonths[_selectedMonth.month - 1]} ${_selectedMonth.year} • W$_selectedWeek';
   }
 
-  String get _shortPeriodLabel =>
-      '${_shortMonths[_selectedMonth.month - 1]} ${_selectedMonth.year}';
-
   List<AdminShiftEmployeeItem> _filteredRecords(
     List<AdminShiftEmployeeItem> all,
   ) {
     final query = _searchCtrl.text.trim().toLowerCase();
     return all.where((item) {
-      if (_onlyUnassigned && item.isAssigned) return false;
       if (query.isNotEmpty) {
         final matchesName = item.name.toLowerCase().contains(query);
         final matchesId = item.employeeId.toLowerCase().contains(query);
         final matchesDesig = item.designation.toLowerCase().contains(query);
         final matchesDept = item.department.toLowerCase().contains(query);
-        final matchesShift = item.shiftCode.toLowerCase().contains(query) ||
+        final matchesShift =
+            item.shiftCode.toLowerCase().contains(query) ||
             item.shiftName.toLowerCase().contains(query);
         if (!matchesName &&
             !matchesId &&
@@ -165,15 +160,47 @@ class _AdminShiftManagementScreenState
           item.designation != _desigFilter) {
         return false;
       }
-      if (_shiftFilter != 'All Shifts' && item.shiftName != _shiftFilter) {
-        return false;
-      }
-      return true;
+      if (_onlyUnassigned) return !item.isAssigned;
+      return _shiftFilter == 'All Shifts' ||
+          (item.isAssigned && item.shiftCode == _shiftFilter);
     }).toList();
   }
 
+  static const _departmentNames = [
+    'Consultant',
+    'Developer',
+    'Digital Marketing',
+    'Laboratory Medicine',
+    'Management',
+    'Marketing',
+    'Medical',
+    'Nursing',
+    'Sales',
+  ];
+  static const _designationNames = [
+    'Ai Intern',
+    'CFO',
+    'Digital Marketing Executive',
+    'Doctor',
+    'Flutter Developer',
+    'General Manager',
+    'Graphic Designer',
+    'HR Intern',
+    'MERN Stack Developer',
+    'Manager',
+    'Manger',
+    'Pharmacist',
+    'Phlebotomist',
+    'Sales Executive',
+    'Senior Marketing Executive',
+    'Staff Nurse',
+    'Supervisor',
+    'Web Developer',
+    'clinical dietitian',
+  ];
+
   List<String> _departments(List<AdminShiftEmployeeItem> records) {
-    final set = <String>{};
+    final set = <String>{..._departmentNames};
     for (final r in records) {
       if (r.department.trim().isNotEmpty) set.add(r.department.trim());
     }
@@ -182,7 +209,7 @@ class _AdminShiftManagementScreenState
   }
 
   List<String> _designations(List<AdminShiftEmployeeItem> records) {
-    final set = <String>{};
+    final set = <String>{..._designationNames};
     for (final r in records) {
       if (r.designation.trim().isNotEmpty) set.add(r.designation.trim());
     }
@@ -190,13 +217,12 @@ class _AdminShiftManagementScreenState
     return ['All Designations', ...list];
   }
 
-  List<String> _shifts(List<AdminShiftEmployeeItem> records) {
-    final set = <String>{};
-    for (final r in records) {
-      if (r.shiftName.trim().isNotEmpty) set.add(r.shiftName.trim());
-    }
-    final list = set.toList()..sort();
-    return ['All Shifts', ...list];
+  void _selectShiftFilter(String value) {
+    setState(() {
+      _shiftFilter = value;
+      _visibleCount = _pageSize;
+      _isLoadingMore = false;
+    });
   }
 
   void _shiftPeriod(int delta) {
@@ -233,27 +259,167 @@ class _AdminShiftManagementScreenState
     );
   }
 
-  Future<void> _scrollToQuickAssign() async {
-    final ctx = _quickAssignKey.currentContext;
-    if (ctx != null) {
-      await Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeOutCubic,
-        alignment: 0.1,
-      );
+  Future<void> _openQuickAssignment(
+    AdminShiftUi ui, {
+    AdminShiftEmployeeItem? employee,
+  }) async {
+    var employees = ui.allEmployees;
+    if (employee != null &&
+        !employees.any(
+          (e) =>
+              e.employeeId.trim().toLowerCase() ==
+              employee.employeeId.trim().toLowerCase(),
+        )) {
+      employees = [
+        AdminShiftEmployeeOption(
+          employeeId: employee.employeeId,
+          name: employee.name,
+          department: employee.department,
+          designation: employee.designation,
+          currentShiftName: employee.shiftName,
+        ),
+        ...employees,
+      ];
     }
-    if (!mounted) return;
-    setState(() => _highlightQuickAssign = true);
-    Future.delayed(const Duration(milliseconds: 1100), () {
-      if (mounted) setState(() => _highlightQuickAssign = false);
-    });
+    final saved = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: false,
+      backgroundColor: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .93,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [PortalColors.brand, PortalColors.brandLight],
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white38,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 13, 8, 14),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: Colors.white12,
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: const Icon(
+                                Icons.calendar_month_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Assign Employee Shift',
+                                    style: portalText(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Assign shift & work by Date Range, Week-Wise (W1–W5), or Monthly',
+                                    style: portalText(
+                                      fontSize: 11.5,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.maybePop(sheetContext),
+                              icon: const Icon(Icons.close_rounded),
+                              color: Colors.white70,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: ShiftQuickAssignmentCard(
+                    employees: employees,
+                    shifts: ui.assignmentShifts,
+                    workAssignments: ui.workTypes,
+                    selectedMonth: _selectedMonth,
+                    onAssign: _cubit.assignShift,
+                    initialEmployee: employee,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    final refreshFailed = _cubit.state is AdminShiftFailureState;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(refreshFailed
+            ? 'Shift assigned. Pull to refresh the roster.'
+            : 'Shift assigned to $saved ${saved == 1 ? "employee" : "employees"}'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
-  Future<void> _handleCreateShift() async {
-    final created = await showCreateShiftSheet(context);
+  Future<void> _handleCreateShift(AdminShiftUi ui) async {
+    final action = await showShiftCreateActionSheet(context);
+    if (action == null || !mounted) return;
+
+    if (action == ShiftCreateAction.master) {
+      await showMasterShiftsSheet(
+        context,
+        shifts: ui.masterShifts.isNotEmpty ? ui.masterShifts : ui.availableShifts,
+      );
+      return;
+    }
+
+    final created = await showCreateShiftSheet(
+      context,
+      isBrake: action == ShiftCreateAction.brake,
+      onCreate: _cubit.createShift,
+    );
     if (created == null || !mounted) return;
-    _cubit.createShift(created);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Shift "${created.shiftName}" created'),
@@ -266,7 +432,8 @@ class _AdminShiftManagementScreenState
     required String title,
     required String subtitle,
     required IconData icon,
-    required List<String> items,
+    required Iterable<String> items,
+    Map<String, String> labels = const {},
     required String selected,
     required ValueChanged<String> onSelected,
   }) async {
@@ -277,7 +444,8 @@ class _AdminShiftManagementScreenState
       icon: icon,
       selectedValue: selected,
       options: [
-        for (final item in items) ShiftPickerOption(value: item, title: item),
+        for (final item in items)
+          ShiftPickerOption(value: item, title: labels[item] ?? item),
       ],
     );
     if (picked == null || !mounted) return;
@@ -288,30 +456,7 @@ class _AdminShiftManagementScreenState
     AdminShiftEmployeeItem item,
     AdminShiftUi ui,
   ) async {
-    final result = await showEditAssignmentSheet(
-      context: context,
-      item: item,
-      shifts: ui.availableShifts,
-      workAssignments: ui.workAssignments,
-    );
-    if (result == null || !mounted) return;
-    _cubit.updateAssignment(
-      id: item.id,
-      shiftName: result['shiftName'] as String,
-      shiftCode: result['shiftCode'] as String,
-      timeRange: result['timeRange'] as String,
-      isBrakeShift: result['isBrakeShift'] as bool,
-      workAssignment: result['workAssignment'] as String,
-      weekOffDay: result['weekOffDay'] as String,
-      isLive: result['isLive'] as bool,
-      periodLabel: _shortPeriodLabel,
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Updated shift for ${item.name}'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    await _openQuickAssignment(ui, employee: item);
   }
 
   @override
@@ -328,9 +473,7 @@ class _AdminShiftManagementScreenState
           statusBarColor: PortalColors.brand,
           child: Column(
             children: [
-              _TopBar(
-                onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
-              ),
+              _TopBar(onMenuTap: () => _scaffoldKey.currentState?.openDrawer()),
               Expanded(
                 child: BlocBuilder<AdminShiftCubit, AdminShiftState>(
                   bloc: _cubit,
@@ -339,21 +482,18 @@ class _AdminShiftManagementScreenState
                     final list = _filteredRecords(ui.records);
                     final isLoading =
                         state is AdminShiftLoading && ui.records.isEmpty;
-                    final failureState =
-                        state is AdminShiftFailureState ? state : null;
+                    final failureState = state is AdminShiftFailureState
+                        ? state
+                        : null;
                     final isFailure =
                         failureState != null && ui.records.isEmpty;
                     final departments = _departments(ui.records);
                     final designations = _designations(ui.records);
-                    final shifts = _shifts(ui.records);
                     final stats = ui.stats;
                     final shown = list.take(_visibleCount).toList();
 
                     if (isLoading) {
-                      return const AdminListShimmer(
-                        statCount: 4,
-                        cardCount: 5,
-                      );
+                      return const AdminListShimmer(statCount: 4, cardCount: 5);
                     }
 
                     if (isFailure) {
@@ -442,10 +582,24 @@ class _AdminShiftManagementScreenState
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
                         children: [
                           ShiftActionHeaderButtons(
-                            onAssignTap: _scrollToQuickAssign,
-                            onCreateTap: _handleCreateShift,
+                            onAssignTap: () => _openQuickAssignment(ui),
+                            onCreateTap: () => _handleCreateShift(ui),
                           ),
                           const SizedBox(height: 10),
+                          ShiftKpiGrid(
+                            stats: stats,
+                            onTotalTap: () {
+                              if (_onlyUnassigned) {
+                                _selectShiftFilter('All Shifts');
+                              }
+                            },
+                            onAssignedTap: () {
+                              if (_onlyUnassigned) {
+                                _selectShiftFilter('All Shifts');
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 11),
                           ShiftSearchField(
                             controller: _searchCtrl,
                             onChanged: (_) => setState(() {
@@ -482,18 +636,18 @@ class _AdminShiftManagementScreenState
                                 _isLoadingMore = false;
                               }),
                             ),
-                            onShiftTap: () => _pickFilterOption(
-                              title: 'Shift',
-                              subtitle: 'Filter staff by shift',
-                              icon: Icons.schedule_rounded,
-                              items: shifts,
-                              selected: _shiftFilter,
-                              onSelected: (v) => setState(() {
-                                _shiftFilter = v;
-                                _visibleCount = _pageSize;
-                                _isLoadingMore = false;
-                              }),
-                            ),
+                            onShiftTap: () {
+                              final shifts = ui.shiftFilterLabels;
+                              _pickFilterOption(
+                                title: 'Shift',
+                                subtitle: 'Filter staff by shift',
+                                icon: Icons.schedule_rounded,
+                                items: shifts.keys,
+                                labels: shifts,
+                                selected: _shiftFilter,
+                                onSelected: _selectShiftFilter,
+                              );
+                            },
                             onDeptClear: () => setState(() {
                               _deptFilter = 'All Departments';
                               _visibleCount = _pageSize;
@@ -504,57 +658,8 @@ class _AdminShiftManagementScreenState
                               _visibleCount = _pageSize;
                               _isLoadingMore = false;
                             }),
-                            onShiftClear: () => setState(() {
-                              _shiftFilter = 'All Shifts';
-                              _visibleCount = _pageSize;
-                              _isLoadingMore = false;
-                            }),
-                          ),
-                          const SizedBox(height: 11),
-                          ShiftKpiGrid(
-                            stats: stats,
-                            onTotalTap: () {
-                              if (_onlyUnassigned) {
-                                setState(() => _onlyUnassigned = false);
-                              }
-                            },
-                            onAssignedTap: () {
-                              if (_onlyUnassigned) {
-                                setState(() => _onlyUnassigned = false);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          ShiftQuickAssignmentCard(
-                            key: _quickAssignKey,
-                            employees: ui.allEmployees,
-                            shifts: ui.availableShifts,
-                            workAssignments: ui.workAssignments,
-                            selectedMonth: _selectedMonth,
-                            highlighted: _highlightQuickAssign,
-                            onAssign: ({
-                              required String employeeId,
-                              required AdminShiftDefinition shift,
-                              required String periodLabel,
-                              required String workAssignment,
-                              required String weekOffDay,
-                            }) {
-                              _cubit.assignShift(
-                                employeeId: employeeId,
-                                shift: shift,
-                                periodLabel: periodLabel,
-                                workAssignment: workAssignment,
-                                weekOffDay: weekOffDay,
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Assigned ${shift.shiftName} to $employeeId',
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            },
+                            onShiftClear: () =>
+                                _selectShiftFilter('All Shifts'),
                           ),
                           const SizedBox(height: 12),
                           ShiftOverviewCard(records: ui.records),
@@ -610,8 +715,9 @@ class _AdminShiftManagementScreenState
                             const SizedBox(height: 10),
                             if (shown.isEmpty)
                               Container(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 30),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 30,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(14),
@@ -636,25 +742,28 @@ class _AdminShiftManagementScreenState
                                       _handleEditEmployee(item, ui),
                                   onMoreTap: () =>
                                       showEmployeeScheduleDetailSheet(
-                                    context: context,
-                                    item: item,
-                                    onEdit: () => _handleEditEmployee(item, ui),
-                                    onUnassign: () {
-                                      _cubit.unassignEmployee(item.id);
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Removed shift for ${item.name}',
-                                          ),
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                    },
-                                  ),
+                                        context: context,
+                                        item: item,
+                                        onEdit: () =>
+                                            _handleEditEmployee(item, ui),
+                                        onUnassign: () {
+                                          _cubit.unassignEmployee(item.id);
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Removed shift for ${item.name}',
+                                              ),
+                                              behavior:
+                                                  SnackBarBehavior.floating,
+                                            ),
+                                          );
+                                        },
+                                      ),
                                 ),
-                                const SizedBox(height: 10),
-                              ],
+                              const SizedBox(height: 10),
+                            ],
                               if (shown.length < list.length)
                                 const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 12),
@@ -680,21 +789,23 @@ class _AdminShiftManagementScreenState
                               hasMore: shown.length < list.length,
                               onEmployeeTap: (item) =>
                                   showEmployeeScheduleDetailSheet(
-                                context: context,
-                                item: item,
-                                onEdit: () => _handleEditEmployee(item, ui),
-                                onUnassign: () {
-                                  _cubit.unassignEmployee(item.id);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Removed shift for ${item.name}',
-                                      ),
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                },
-                              ),
+                                    context: context,
+                                    item: item,
+                                    onEdit: () => _handleEditEmployee(item, ui),
+                                    onUnassign: () {
+                                      _cubit.unassignEmployee(item.id);
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Removed shift for ${item.name}',
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    },
+                                  ),
                             ),
                           ] else ...[
                             ShiftDistributionSection(records: list),

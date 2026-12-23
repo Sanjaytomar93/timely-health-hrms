@@ -6,6 +6,7 @@ import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_system_ui.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/core/widgets/portal_safe_area.dart';
+import 'package:timelay_health/core/widgets/shimmer.dart';
 import 'package:timelay_health/features/admin/location_management/data/datasources/location_remote_datasource.dart';
 import 'package:timelay_health/features/admin/location_management/data/models/location_item_model.dart';
 import 'package:timelay_health/features/dashboard/presentation/screens/employee_home_shell.dart';
@@ -20,6 +21,111 @@ class LocationManagementScreen extends StatefulWidget {
   @override
   State<LocationManagementScreen> createState() =>
       _LocationManagementScreenState();
+}
+
+class _LocationManagementShimmer extends StatelessWidget {
+  const _LocationManagementShimmer();
+
+  @override
+  Widget build(BuildContext context) => const Shimmer(
+    baseColor: Color(0xFFE4E1EF),
+    highlightColor: Color(0xFFF8F7FC),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ShimmerBox(width: double.infinity, height: 44, radius: 14),
+        SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 40, radius: 12)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 40, radius: 12)),
+            SizedBox(width: 8),
+            Expanded(child: ShimmerBox(height: 40, radius: 12)),
+          ],
+        ),
+        SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 92, radius: 18)),
+            SizedBox(width: 12),
+            Expanded(child: ShimmerBox(height: 92, radius: 18)),
+          ],
+        ),
+        SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: ShimmerBox(height: 92, radius: 18)),
+            SizedBox(width: 12),
+            Expanded(child: ShimmerBox(height: 92, radius: 18)),
+          ],
+        ),
+        SizedBox(height: 18),
+        Row(
+          children: [
+            ShimmerBox(width: 156, height: 14, radius: 5),
+            SizedBox(width: 8),
+            ShimmerBox(width: 26, height: 20, radius: 10),
+          ],
+        ),
+        SizedBox(height: 12),
+        _LocationBranchCardShimmer(),
+        SizedBox(height: 14),
+        _LocationBranchCardShimmer(),
+      ],
+    ),
+  );
+}
+
+class _LocationBranchCardShimmer extends StatelessWidget {
+  const _LocationBranchCardShimmer();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      border: Border.all(color: PortalColors.border),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Column(
+      children: [
+        const Row(
+          children: [
+            ShimmerBox(width: 42, height: 42, radius: 12),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 144, height: 14, radius: 5),
+                  SizedBox(height: 7),
+                  ShimmerBox(width: 86, height: 10, radius: 4),
+                ],
+              ),
+            ),
+            ShimmerBox(width: 48, height: 22, radius: 8),
+          ],
+        ),
+        const SizedBox(height: 13),
+        const ShimmerBox(width: double.infinity, height: 10, radius: 4),
+        const SizedBox(height: 7),
+        const ShimmerBox(width: 210, height: 10, radius: 4),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 13),
+          child: ShimmerBox(width: double.infinity, height: 1, radius: 1),
+        ),
+        const Row(
+          children: [
+            ShimmerBox(width: 78, height: 28, radius: 8),
+            Spacer(),
+            ShimmerBox(width: 32, height: 32, radius: 9),
+            SizedBox(width: 8),
+            ShimmerBox(width: 32, height: 32, radius: 9),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _LocationManagementScreenState extends State<LocationManagementScreen> {
@@ -112,7 +218,8 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
 
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
-        final match = loc.name.toLowerCase().contains(q) ||
+        final match =
+            loc.name.toLowerCase().contains(q) ||
             loc.address.toLowerCase().contains(q) ||
             loc.city.toLowerCase().contains(q) ||
             loc.state.toLowerCase().contains(q) ||
@@ -156,9 +263,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          '${item.name} is now ${val ? "Active" : "Inactive"}',
-        ),
+        content: Text('${item.name} is now ${val ? "Active" : "Inactive"}'),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
       ),
@@ -210,8 +315,11 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   alignment: Alignment.center,
-                  child: Icon(item.badgeType.icon,
-                      size: 20, color: item.badgeType.iconColor),
+                  child: Icon(
+                    item.badgeType.icon,
+                    size: 20,
+                    color: item.badgeType.iconColor,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -237,8 +345,10 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: item.isActive
                         ? const Color(0xFFECFDF5)
@@ -378,8 +488,10 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             },
             child: Text(
               'Save',
-              style:
-                  portalText(color: Colors.white, fontWeight: FontWeight.w700),
+              style: portalText(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -430,8 +542,10 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             },
             child: Text(
               'Delete',
-              style:
-                  portalText(color: Colors.white, fontWeight: FontWeight.w700),
+              style: portalText(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -452,7 +566,8 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredLocations;
-    final hasActiveFilter = _searchQuery.isNotEmpty ||
+    final hasActiveFilter =
+        _searchQuery.isNotEmpty ||
         _selectedCity != 'All Cities' ||
         _selectedState != 'All States' ||
         _selectedPin != 'All Pins';
@@ -460,56 +575,54 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: PortalSystemUi.darkStatusBar,
       child: Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: const Color(0xFFF8FAFC),
-      drawer: const HomeSideDrawer(),
-      drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
-      body: PortalSafeArea(
-        bottom: false,
-        statusBarColor: PortalColors.brand,
-        child: Column(
-          children: [
-            _buildAttendanceStyleAppBar(),
-            if (_isLoading)
-              const LinearProgressIndicator(
-                minHeight: 2.5,
-                backgroundColor: Colors.transparent,
-                valueColor: AlwaysStoppedAnimation<Color>(PortalColors.brand),
-              ),
-            Expanded(
-              child: RefreshIndicator(
-                color: PortalColors.brand,
-                onRefresh: _loadLocations,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    _buildSearchBarAnd3Filters(),
-                    if (hasActiveFilter) ...[
-                      const SizedBox(height: 8),
-                      _buildActiveFiltersChips(),
+        key: _scaffoldKey,
+        backgroundColor: const Color(0xFFF8FAFC),
+        drawer: const HomeSideDrawer(),
+        drawerScrimColor: PortalColors.brand.withValues(alpha: 0.28),
+        body: PortalSafeArea(
+          bottom: false,
+          statusBarColor: PortalColors.brand,
+          child: Column(
+            children: [
+              _buildAttendanceStyleAppBar(),
+              Expanded(
+                child: RefreshIndicator(
+                  color: PortalColors.brand,
+                  onRefresh: _loadLocations,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (_isLoading)
+                        const _LocationManagementShimmer()
+                      else ...[
+                        _buildSearchBarAnd3Filters(),
+                        if (hasActiveFilter) ...[
+                          const SizedBox(height: 8),
+                          _buildActiveFiltersChips(),
+                        ],
+                        const SizedBox(height: 14),
+                        _build4StatCards(),
+                        const SizedBox(height: 18),
+                        _buildSectionHeader(filtered.length),
+                        const SizedBox(height: 12),
+                        if (filtered.isEmpty)
+                          _buildEmptyState()
+                        else
+                          ...filtered.map((item) => _buildBranchCard(item)),
+                      ],
                     ],
-                    const SizedBox(height: 14),
-                    _build4StatCards(),
-                    const SizedBox(height: 18),
-                    _buildSectionHeader(filtered.length),
-                    const SizedBox(height: 12),
-                    if (filtered.isEmpty)
-                      _buildEmptyState()
-                    else
-                      ...filtered.map((item) => _buildBranchCard(item)),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
+        ),
+        bottomNavigationBar: EmployeeBottomNav(
+          currentIndex: 0,
+          onTap: (i) => EmployeeHomeShell.goToTab(context, i),
         ),
       ),
-      bottomNavigationBar: EmployeeBottomNav(
-        currentIndex: 0,
-        onTap: (i) => EmployeeHomeShell.goToTab(context, i),
-      ),
-    ),
     );
   }
 
@@ -612,8 +725,11 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
           alignment: Alignment.center,
           child: Row(
             children: [
-              const Icon(Icons.search_rounded,
-                  size: 20, color: Color(0xFF64748B)),
+              const Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: Color(0xFF64748B),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
@@ -642,8 +758,11 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                     _searchController.clear();
                     setState(() => _searchQuery = '');
                   },
-                  child: const Icon(Icons.close_rounded,
-                      size: 18, color: Color(0xFF94A3B8)),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: Color(0xFF94A3B8),
+                  ),
                 ),
             ],
           ),
@@ -674,8 +793,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                       c,
                       style: portalText(
                         fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: isSelected
                             ? PortalColors.brand
                             : const Color(0xFF334155),
@@ -691,8 +811,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                     color: hasCity ? PortalColors.brandTint : Colors.white,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color:
-                          hasCity ? PortalColors.brand : const Color(0xFFE2E8F0),
+                      color: hasCity
+                          ? PortalColors.brand
+                          : const Color(0xFFE2E8F0),
                       width: hasCity ? 1.4 : 1.0,
                     ),
                     boxShadow: [
@@ -715,13 +836,16 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                       const SizedBox(width: 5),
                       Expanded(
                         child: Text(
-                          _selectedCity == 'All Cities' ? 'City' : _selectedCity,
+                          _selectedCity == 'All Cities'
+                              ? 'City'
+                              : _selectedCity,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: portalText(
                             fontSize: 12,
-                            fontWeight:
-                                hasCity ? FontWeight.w700 : FontWeight.w600,
+                            fontWeight: hasCity
+                                ? FontWeight.w700
+                                : FontWeight.w600,
                             color: hasCity
                                 ? PortalColors.brand
                                 : const Color(0xFF334155),
@@ -740,13 +864,19 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                               color: PortalColors.brand.withValues(alpha: 0.12),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.close_rounded,
-                                size: 12, color: PortalColors.brand),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 12,
+                              color: PortalColors.brand,
+                            ),
                           ),
                         )
                       else
-                        const Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 16, color: Color(0xFF94A3B8)),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: Color(0xFF94A3B8),
+                        ),
                     ],
                   ),
                 ),
@@ -775,8 +905,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                       s,
                       style: portalText(
                         fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: isSelected
                             ? PortalColors.brand
                             : const Color(0xFF334155),
@@ -792,8 +923,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                     color: hasState ? PortalColors.brandTint : Colors.white,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color:
-                          hasState ? PortalColors.brand : const Color(0xFFE2E8F0),
+                      color: hasState
+                          ? PortalColors.brand
+                          : const Color(0xFFE2E8F0),
                       width: hasState ? 1.4 : 1.0,
                     ),
                     boxShadow: [
@@ -823,8 +955,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: portalText(
                             fontSize: 12,
-                            fontWeight:
-                                hasState ? FontWeight.w700 : FontWeight.w600,
+                            fontWeight: hasState
+                                ? FontWeight.w700
+                                : FontWeight.w600,
                             color: hasState
                                 ? PortalColors.brand
                                 : const Color(0xFF334155),
@@ -843,13 +976,19 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                               color: PortalColors.brand.withValues(alpha: 0.12),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.close_rounded,
-                                size: 12, color: PortalColors.brand),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 12,
+                              color: PortalColors.brand,
+                            ),
                           ),
                         )
                       else
-                        const Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 16, color: Color(0xFF94A3B8)),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: Color(0xFF94A3B8),
+                        ),
                     ],
                   ),
                 ),
@@ -878,8 +1017,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                       p,
                       style: portalText(
                         fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: isSelected
                             ? PortalColors.brand
                             : const Color(0xFF334155),
@@ -895,8 +1035,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                     color: hasPin ? PortalColors.brandTint : Colors.white,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color:
-                          hasPin ? PortalColors.brand : const Color(0xFFE2E8F0),
+                      color: hasPin
+                          ? PortalColors.brand
+                          : const Color(0xFFE2E8F0),
                       width: hasPin ? 1.4 : 1.0,
                     ),
                     boxShadow: [
@@ -919,13 +1060,16 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                       const SizedBox(width: 5),
                       Expanded(
                         child: Text(
-                          _selectedPin == 'All Pins' ? 'Pin Code' : _selectedPin,
+                          _selectedPin == 'All Pins'
+                              ? 'Pin Code'
+                              : _selectedPin,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: portalText(
                             fontSize: 12,
-                            fontWeight:
-                                hasPin ? FontWeight.w700 : FontWeight.w600,
+                            fontWeight: hasPin
+                                ? FontWeight.w700
+                                : FontWeight.w600,
                             color: hasPin
                                 ? PortalColors.brand
                                 : const Color(0xFF334155),
@@ -944,13 +1088,19 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                               color: PortalColors.brand.withValues(alpha: 0.12),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.close_rounded,
-                                size: 12, color: PortalColors.brand),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 12,
+                              color: PortalColors.brand,
+                            ),
                           ),
                         )
                       else
-                        const Icon(Icons.keyboard_arrow_down_rounded,
-                            size: 16, color: Color(0xFF94A3B8)),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: Color(0xFF94A3B8),
+                        ),
                     ],
                   ),
                 ),
@@ -976,14 +1126,20 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             child: Row(
               children: [
                 if (_selectedCity != 'All Cities')
-                  _buildChip('City: $_selectedCity',
-                      () => setState(() => _selectedCity = 'All Cities')),
+                  _buildChip(
+                    'City: $_selectedCity',
+                    () => setState(() => _selectedCity = 'All Cities'),
+                  ),
                 if (_selectedState != 'All States')
-                  _buildChip('State: $_selectedState',
-                      () => setState(() => _selectedState = 'All States')),
+                  _buildChip(
+                    'State: $_selectedState',
+                    () => setState(() => _selectedState = 'All States'),
+                  ),
                 if (_selectedPin != 'All Pins')
-                  _buildChip('PIN: $_selectedPin',
-                      () => setState(() => _selectedPin = 'All Pins')),
+                  _buildChip(
+                    'PIN: $_selectedPin',
+                    () => setState(() => _selectedPin = 'All Pins'),
+                  ),
                 if (_searchQuery.isNotEmpty)
                   _buildChip('Search: "$_searchQuery"', () {
                     _searchController.clear();
@@ -992,8 +1148,10 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                 GestureDetector(
                   onTap: _clearAllFilters,
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(8),
@@ -1277,13 +1435,16 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: item.badgeType.badgeBg,
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: item.badgeType.badgeColor
-                                  .withValues(alpha: 0.3),
+                              color: item.badgeType.badgeColor.withValues(
+                                alpha: 0.3,
+                              ),
                             ),
                           ),
                           child: Text(
@@ -1315,7 +1476,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
               const SizedBox(width: 6),
               CupertinoSwitch(
                 value: item.isActive,
-                activeColor: PortalColors.brand,
+                activeTrackColor: PortalColors.brand,
                 onChanged: (val) => _toggleLocationActive(item, val),
               ),
             ],
@@ -1399,7 +1560,9 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             children: [
               GestureDetector(
                 onTap: () => _copyToClipboard(
-                    '${item.latitude}, ${item.longitude}', 'Coordinates'),
+                  '${item.latitude}, ${item.longitude}',
+                  'Coordinates',
+                ),
                 child: Row(
                   children: [
                     const Icon(
@@ -1520,10 +1683,7 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
           const SizedBox(height: 4),
           Text(
             'Try adjusting your search or filters',
-            style: portalText(
-              fontSize: 12,
-              color: PortalColors.muted,
-            ),
+            style: portalText(fontSize: 12, color: PortalColors.muted),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
@@ -1538,9 +1698,10 @@ class _LocationManagementScreenState extends State<LocationManagementScreen> {
             child: Text(
               'Reset Filters',
               style: portalText(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600),
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

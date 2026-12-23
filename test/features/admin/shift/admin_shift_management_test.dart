@@ -16,8 +16,18 @@ class _FakeAdminShiftRepository implements AdminShiftRepository {
 
   final AdminShiftUi ui;
 
+  final assigned = <Map<String, dynamic>>[];
+
   @override
   Future<AdminShiftUi> getAssignments() async => ui;
+
+  @override
+  Future<void> createShift(Map<String, dynamic> payload) async {}
+
+  @override
+  Future<void> assignShift(Map<String, dynamic> payload) async {
+    assigned.add(payload);
+  }
 }
 
 void main() {
@@ -114,31 +124,9 @@ void main() {
     ],
   };
 
-  final employeeMap = <String, Map<String, dynamic>>{
-    'th001': {
-      'employeeId': 'TH001',
-      'name': 'G NARESH KUMAR',
-      'department': 'Consultant',
-      'role': 'Phlebotomist',
-    },
-    'th005': {
-      'employeeId': 'TH005',
-      'name': 'Dara Gowthami',
-      'department': 'Nursing',
-      'role': 'Phlebotomist',
-    },
-    'th099': {
-      'employeeId': 'TH099',
-      'name': 'Unassigned Staff Member',
-      'department': 'Nursing',
-      'role': 'Staff',
-    },
-  };
-
-  test('AdminShiftUi.fromJson resolves expired Nov range schedule as Unassigned in Dec', () {
+  test('AdminShiftUi.fromJson shows assignments API data as returned', () {
     final decUi = AdminShiftUi.fromJson(
       sampleJson,
-      employeeMap: employeeMap,
       targetMonth: DateTime(2026, 12),
     );
 
@@ -156,10 +144,10 @@ void main() {
     expect(first.assignedPeriodLabel, '');
 
     final daraDec = decUi.records[1];
-    expect(daraDec.isAssigned, isFalse);
-    expect(daraDec.isBrakeShift, isFalse);
-    expect(daraDec.shiftName, 'Unassigned');
-    expect(daraDec.timeRange, 'Not assigned');
+    expect(daraDec.isAssigned, isTrue);
+    expect(daraDec.isBrakeShift, isTrue);
+    expect(daraDec.shiftName, 'Brake Shift');
+    expect(daraDec.timeRange, '07:00 AM - 01:30 PM');
     expect(daraDec.weekOffDay, 'Sunday');
 
     final novUi = decUi.resolveForPeriod(targetMonth: DateTime(2026, 11));
@@ -174,53 +162,51 @@ void main() {
     expect(multiLoc.extraAssignmentsCount, 1);
 
     final unassignedBrake = decUi.records[4];
-    expect(unassignedBrake.isAssigned, isFalse);
-    expect(unassignedBrake.isBrakeShift, isFalse);
-    expect(unassignedBrake.shiftName, 'Unassigned');
-    expect(unassignedBrake.timeRange, 'Not assigned');
+    expect(unassignedBrake.isAssigned, isTrue);
+    expect(unassignedBrake.isBrakeShift, isTrue);
+    expect(unassignedBrake.shiftName, 'Brake Shift');
+    expect(unassignedBrake.timeRange, '07:00 AM - 01:30 PM - 05:00 PM - 09:30 PM');
   });
 
   test('AdminShiftCubit supports createShift, assignShift, updateAssignment, and unassignEmployee', () async {
-    final initialUi = AdminShiftUi.fromJson(sampleJson, employeeMap: employeeMap);
-    final cubit = AdminShiftCubit(
-      repository: _FakeAdminShiftRepository(initialUi),
-    );
+    final initialUi = AdminShiftUi.fromJson(sampleJson);
+    final repository = _FakeAdminShiftRepository(initialUi);
+    final cubit = AdminShiftCubit(repository: repository);
     await cubit.load();
 
-    cubit.createShift(
-      const AdminShiftDefinition(
-        id: 'custom-1',
-        shiftType: 'N',
-        shiftName: 'Night Shift',
-        timeRange: '09:00 PM - 06:00 AM',
-      ),
-    );
-    expect(cubit.state.ui.stats.activeShifts, 4);
-    expect(
-      cubit.state.ui.availableShifts.any((s) => s.shiftName == 'Night Shift'),
-      isTrue,
-    );
+    final createError = await cubit.createShift({
+      'shiftType': 'N',
+      'shiftName': 'Night Shift',
+      'shiftCategory': 'Regular',
+      'department': '',
+      'designation': '',
+      'timeSlots': <Map<String, dynamic>>[],
+      'isBrakeShift': false,
+    });
+    expect(createError, isNull);
 
     cubit.unassignEmployee('1');
     expect(cubit.state.ui.stats.assignedShifts, 3);
 
-    cubit.assignShift(
-      employeeId: 'TH001',
-      shift: const AdminShiftDefinition(
-        id: 'custom-1',
-        shiftType: 'N',
-        shiftName: 'Night Shift',
-        timeRange: '09:00 PM - 06:00 AM',
-      ),
-      periodLabel: 'Dec 2026',
-      workAssignment: 'OPD',
-      weekOffDay: 'Monday',
+    final employee = initialUi.allEmployees.firstWhere(
+      (e) => e.employeeId == 'TH001',
     );
-    expect(cubit.state.ui.stats.assignedShifts, 4);
-    final updated = cubit.state.ui.records.firstWhere((e) => e.id == '1');
-    expect(updated.shiftName, 'Night Shift');
-    expect(updated.workAssignment, 'OPD');
-    expect(updated.weekOffDay, 'Monday');
+    final result = await cubit.assignShift(
+      [employee],
+      {
+        'shiftType': 'N',
+        'assignmentMode': 'monthly',
+        'fromDate': null,
+        'toDate': null,
+        'selectedMonths': ['2026-12'],
+        'targetMonth': '2026-12',
+        'weekwiseShifts': <Map<String, dynamic>>[],
+      },
+    );
+    expect(result.error, isNull);
+    expect(result.saved, {'TH001'});
+    expect(repository.assigned.single['employeeId'], 'TH001');
+    expect(repository.assigned.single['assignmentMode'], 'monthly');
 
     await cubit.close();
   });
@@ -231,7 +217,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final ui = AdminShiftUi.fromJson(sampleJson, employeeMap: employeeMap);
+    final ui = AdminShiftUi.fromJson(sampleJson);
     final searchCtrl = TextEditingController();
     addTearDown(searchCtrl.dispose);
 
@@ -265,14 +251,7 @@ void main() {
                   shifts: ui.availableShifts,
                   workAssignments: ui.workAssignments,
                   selectedMonth: DateTime(2026, 12),
-                  highlighted: false,
-                  onAssign: ({
-                    required String employeeId,
-                    required AdminShiftDefinition shift,
-                    required String periodLabel,
-                    required String workAssignment,
-                    required String weekOffDay,
-                  }) {},
+                  onAssign: (_, _) async => (saved: <String>{}, error: null),
                 ),
                 const SizedBox(height: 10),
                 ShiftOverviewCard(records: ui.records),
@@ -325,7 +304,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final ui = AdminShiftUi.fromJson(sampleJson, employeeMap: employeeMap);
+    final ui = AdminShiftUi.fromJson(sampleJson);
 
     await tester.pumpWidget(
       MaterialApp(

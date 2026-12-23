@@ -385,7 +385,7 @@ class ShiftCalendarSection extends StatelessWidget {
                               ),
                             ),
                             TextSpan(
-                              text: '/',
+                              text: '-',
                               style: portalText(
                                 fontSize: 8,
                                 fontWeight: FontWeight.w700,
@@ -808,7 +808,9 @@ class _EmployeeCalendarCard extends StatelessWidget {
       isToday: isToday,
       isOff: isOffOnDate(date),
       shiftCode: item.shiftCodeForDay(day),
-      workCode: workCode,
+      workCode: item.workCodesByDay.isNotEmpty
+          ? item.workCodeForDay(day)
+          : workCode,
     );
   }
 
@@ -845,7 +847,9 @@ class _EmployeeCalendarCard extends StatelessWidget {
                           isToday: isToday,
                           isOff: isOffOnDate(date),
                           shiftCode: item.shiftCodeForDay(day),
-                          workCode: workCode,
+                          workCode: item.workCodesByDay.isNotEmpty
+                              ? item.workCodeForDay(day)
+                              : workCode,
                         );
                       },
                     )
@@ -928,7 +932,7 @@ class _MobileCalendarDayTile extends StatelessWidget {
                 ),
               ),
               TextSpan(
-                text: '/',
+                text: '-',
                 style: portalText(
                   fontSize: 9,
                   fontWeight: FontWeight.w700,

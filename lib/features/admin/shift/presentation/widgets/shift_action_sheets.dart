@@ -172,7 +172,12 @@ Future<T?> showShiftSearchPickerSheet<T>({
                             )
                           : ListView.separated(
                               shrinkWrap: true,
-                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                10,
+                                16,
+                                18,
+                              ),
                               itemCount: filtered.length,
                               separatorBuilder: (_, _) =>
                                   const SizedBox(height: 8),
@@ -185,7 +190,8 @@ Future<T?> showShiftSearchPickerSheet<T>({
                                       : const Color(0xFFF8FAFC),
                                   borderRadius: BorderRadius.circular(12),
                                   child: InkWell(
-                                    onTap: () => Navigator.of(ctx).pop(opt.value),
+                                    onTap: () =>
+                                        Navigator.of(ctx).pop(opt.value),
                                     borderRadius: BorderRadius.circular(12),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -223,7 +229,9 @@ Future<T?> showShiftSearchPickerSheet<T>({
                                                         : PortalColors.heading,
                                                   ),
                                                 ),
-                                                if (opt.subtitle.isNotEmpty) ...[
+                                                if (opt
+                                                    .subtitle
+                                                    .isNotEmpty) ...[
                                                   const SizedBox(height: 2),
                                                   Text(
                                                     opt.subtitle,
@@ -244,9 +252,9 @@ Future<T?> showShiftSearchPickerSheet<T>({
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
+                                                    horizontal: 8,
+                                                    vertical: 3,
+                                                  ),
                                               decoration: BoxDecoration(
                                                 color: Colors.white,
                                                 borderRadius:
@@ -260,8 +268,8 @@ Future<T?> showShiftSearchPickerSheet<T>({
                                                 style: portalText(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.w700,
-                                                  color:
-                                                      PortalColors.secondaryText,
+                                                  color: PortalColors
+                                                      .secondaryText,
                                                 ),
                                               ),
                                             ),
@@ -295,11 +303,96 @@ Future<T?> showShiftSearchPickerSheet<T>({
   );
 }
 
-Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
+enum ShiftCreateAction { regular, brake, master }
+
+Future<ShiftCreateAction?> showShiftCreateActionSheet(BuildContext context) {
+  return showModalBottomSheet<ShiftCreateAction>(
+    context: context,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: PortalColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Create Shift',
+                    style: portalText(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: PortalColors.heading,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(sheetContext),
+                  icon: const Icon(Icons.close_rounded),
+                  color: PortalColors.muted,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _CreateShiftActionTile(
+              icon: Icons.add_rounded,
+              iconColor: PortalColors.brand,
+              title: 'Create Regular Shift',
+              subtitle: 'Single continuous work timing',
+              onTap: () =>
+                  Navigator.pop(sheetContext, ShiftCreateAction.regular),
+            ),
+            const SizedBox(height: 8),
+            _CreateShiftActionTile(
+              icon: Icons.call_split_rounded,
+              iconColor: const Color(0xFF10B981),
+              title: 'Create Brake Shift',
+              subtitle: 'Morning and evening work slots',
+              onTap: () => Navigator.pop(sheetContext, ShiftCreateAction.brake),
+            ),
+            const SizedBox(height: 8),
+            _CreateShiftActionTile(
+              icon: Icons.settings_outlined,
+              iconColor: const Color(0xFF64748B),
+              title: 'Manage Master Shifts',
+              subtitle: 'View configured shift templates',
+              onTap: () =>
+                  Navigator.pop(sheetContext, ShiftCreateAction.master),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<AdminShiftDefinition?> showCreateShiftSheet(
+  BuildContext context, {
+  bool isBrake = false,
+  required Future<String?> Function(Map<String, dynamic> payload) onCreate,
+}) {
   final nameCtrl = TextEditingController();
-  final codeCtrl = TextEditingController(text: 'G');
-  var category = 'Regular';
-  var isSplit = false;
+  final codeCtrl = TextEditingController(text: isBrake ? 'B' : 'A');
+  final category = isBrake ? 'Brake' : 'Regular';
+  final isSplit = isBrake;
+  var department = 'All Departments';
+  var designation = 'All Designations';
+  var submitting = false;
+  String? error;
   var start1 = const TimeOfDay(hour: 9, minute: 0);
   var end1 = const TimeOfDay(hour: 18, minute: 0);
   var start2 = const TimeOfDay(hour: 17, minute: 0);
@@ -312,6 +405,9 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
     final period = t.period == DayPeriod.am ? 'AM' : 'PM';
     return '$hh:$mm $period';
   }
+
+  String fmt24(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   return showModalBottomSheet<AdminShiftDefinition>(
     context: context,
@@ -368,8 +464,10 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                             borderRadius: BorderRadius.circular(11),
                           ),
                           alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.add_alarm_rounded,
+                          child: Icon(
+                            isBrake
+                                ? Icons.call_split_rounded
+                                : Icons.add_alarm_rounded,
                             size: 20,
                             color: PortalColors.brand,
                           ),
@@ -380,7 +478,9 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Create New Shift',
+                                isBrake
+                                    ? 'Create Brake Shift'
+                                    : 'Create Regular Shift',
                                 style: portalText(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w800,
@@ -388,7 +488,9 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                                 ),
                               ),
                               Text(
-                                'Configure shift timing & category',
+                                isBrake
+                                    ? 'Set morning and evening work slots'
+                                    : 'Set a continuous work schedule',
                                 style: portalText(
                                   fontSize: 11.5,
                                   color: PortalColors.muted,
@@ -405,25 +507,13 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                       ],
                     ),
                     const SizedBox(height: 16),
-                    _SheetLabel('Shift Name *'),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: nameCtrl,
-                      style: portalText(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: PortalColors.heading,
-                      ),
-                      decoration: _sheetInputDecoration('e.g. General Day Shift'),
-                    ),
-                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _SheetLabel('Shift Code *'),
+                              _SheetLabel('Type (A-Z) *'),
                               const SizedBox(height: 6),
                               TextField(
                                 controller: codeCtrl,
@@ -434,7 +524,7 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                                   fontWeight: FontWeight.w600,
                                   color: PortalColors.heading,
                                 ),
-                                decoration: _sheetInputDecoration('e.g. A, B, G'),
+                                decoration: _sheetInputDecoration('e.g. A'),
                               ),
                             ],
                           ),
@@ -444,52 +534,17 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _SheetLabel('Category'),
+                              _SheetLabel('Shift Name *'),
                               const SizedBox(height: 6),
-                              Container(
-                                height: 44,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF4F5F8),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: PortalColors.border),
+                              TextField(
+                                controller: nameCtrl,
+                                style: portalText(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: PortalColors.heading,
                                 ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: category,
-                                    isExpanded: true,
-                                    style: portalText(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: PortalColors.heading,
-                                    ),
-                                    items: const [
-                                      DropdownMenuItem(
-                                        value: 'Regular',
-                                        child: Text('Regular'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'Rotational',
-                                        child: Text('Rotational'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'Part Time',
-                                        child: Text('Part Time'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'Split',
-                                        child: Text('Split / Brake'),
-                                      ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      setSheet(() {
-                                        category = v;
-                                        if (v == 'Split') isSplit = true;
-                                      });
-                                    },
-                                  ),
+                                decoration: _sheetInputDecoration(
+                                  isBrake ? 'e.g. Brake A' : 'e.g. Morning',
                                 ),
                               ),
                             ],
@@ -497,51 +552,66 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: PortalColors.border),
-                      ),
-                      child: Row(
+                    if (!isBrake) ...[
+                      const SizedBox(height: 12),
+                      Row(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Split / Brake Shift',
-                                  style: portalText(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: PortalColors.heading,
-                                  ),
-                                ),
-                                Text(
-                                  'Enable two work sessions per day',
-                                  style: portalText(
-                                    fontSize: 11,
-                                    color: PortalColors.muted,
-                                  ),
-                                ),
+                            child: _CreateSelectBox(
+                              label: 'Department',
+                              value: department,
+                              options: const [
+                                'All Departments',
+                                'Consultant',
+                                'Developer',
+                                'Digital Marketing',
+                                'Laboratory Medicine',
+                                'Management',
+                                'Marketing',
+                                'Medical',
+                                'Nursing',
+                                'Sales',
                               ],
+                              onChanged: (value) =>
+                                  setSheet(() => department = value),
                             ),
                           ),
-                          Switch.adaptive(
-                            value: isSplit,
-                            activeTrackColor: PortalColors.brand,
-                            onChanged: (v) => setSheet(() => isSplit = v),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _CreateSelectBox(
+                              label: 'Designation',
+                              value: designation,
+                              options: const [
+                                'All Designations',
+                                'Ai Intern',
+                                'CFO',
+                                'Digital Marketing Executive',
+                                'Doctor',
+                                'Flutter Developer',
+                                'General Manager',
+                                'Graphic Designer',
+                                'HR Intern',
+                                'MERN Stack Developer',
+                                'Manager',
+                                'Manger',
+                                'Pharmacist',
+                                'Phlebotomist',
+                                'Sales Executive',
+                                'Senior Marketing Executive',
+                                'Staff Nurse',
+                                'Supervisor',
+                                'Web Developer',
+                                'clinical dietitian',
+                              ],
+                              onChanged: (value) =>
+                                  setSheet(() => designation = value),
+                            ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 12),
-                    _SheetLabel(isSplit ? 'Session 1 Timing' : 'Shift Timing'),
+                    _SheetLabel(isBrake ? 'Morning Slot' : 'Shift Timing'),
                     const SizedBox(height: 6),
                     Row(
                       children: [
@@ -549,8 +619,7 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                           child: _TimePickerBox(
                             label: 'Start',
                             value: fmt(start1),
-                            onTap: () =>
-                                pickTime(start1, (t) => start1 = t),
+                            onTap: () => pickTime(start1, (t) => start1 = t),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -563,9 +632,9 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                         ),
                       ],
                     ),
-                    if (isSplit) ...[
+                    if (isBrake) ...[
                       const SizedBox(height: 12),
-                      _SheetLabel('Session 2 Timing'),
+                      _SheetLabel('Evening Slot'),
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -573,8 +642,7 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                             child: _TimePickerBox(
                               label: 'Start',
                               value: fmt(start2),
-                              onTap: () =>
-                                  pickTime(start2, (t) => start2 = t),
+                              onTap: () => pickTime(start2, (t) => start2 = t),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -589,46 +657,112 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
                       ),
                     ],
                     const SizedBox(height: 18),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          error!,
+                          style: portalText(
+                            fontSize: 12,
+                            color: Colors.red.shade700,
+                          ),
+                        ),
+                      ),
                     SizedBox(
                       height: 46,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: PortalColors.brand,
+                          backgroundColor: isBrake
+                              ? const Color(0xFF10B981)
+                              : PortalColors.brand,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        onPressed: () {
-                          final name = nameCtrl.text.trim();
-                          final code = codeCtrl.text.trim().isEmpty
-                              ? 'S'
-                              : codeCtrl.text.trim();
-                          if (name.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Please enter a shift name'),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                            return;
-                          }
-                          final range = isSplit
-                              ? '${fmt(start1)} - ${fmt(end1)} • ${fmt(start2)} - ${fmt(end2)}'
-                              : '${fmt(start1)} - ${fmt(end1)}';
-                          Navigator.of(ctx).pop(
-                            AdminShiftDefinition(
-                              id: 'custom-${DateTime.now().millisecondsSinceEpoch}',
-                              shiftType: code,
-                              shiftName: name,
-                              timeRange: range,
-                              category: isSplit ? 'Split' : category,
-                              isBrakeShift: isSplit,
-                            ),
-                          );
-                        },
+                        onPressed: submitting
+                            ? null
+                            : () async {
+                                final name = nameCtrl.text.trim();
+                                final code = codeCtrl.text.trim().isEmpty
+                                    ? 'S'
+                                    : codeCtrl.text.trim();
+                                if (name.isEmpty) {
+                                  setSheet(
+                                    () => error = 'Please enter a shift name',
+                                  );
+                                  return;
+                                }
+                                final stamp =
+                                    DateTime.now().millisecondsSinceEpoch;
+                                Map<String, dynamic> slot(
+                                  int index,
+                                  TimeOfDay start,
+                                  TimeOfDay end,
+                                  String description,
+                                ) => {
+                                  'slotId': '${stamp}_$index',
+                                  'startTime': fmt24(start),
+                                  'endTime': fmt24(end),
+                                  'timeRange': '${fmt(start)} - ${fmt(end)}',
+                                  'description': description,
+                                };
+                                final range = isSplit
+                                    ? '${fmt(start1)} - ${fmt(end1)} • ${fmt(start2)} - ${fmt(end2)}'
+                                    : '${fmt(start1)} - ${fmt(end1)}';
+                                setSheet(() {
+                                  submitting = true;
+                                  error = null;
+                                });
+                                final failure = await onCreate({
+                                  'shiftType': code,
+                                  'shiftName': name,
+                                  'shiftCategory': category,
+                                  'department': isSplit ||
+                                          department == 'All Departments'
+                                      ? ''
+                                      : department,
+                                  'designation': isSplit ||
+                                          designation == 'All Designations'
+                                      ? ''
+                                      : designation,
+                                  'timeSlots': [
+                                    slot(
+                                      1,
+                                      start1,
+                                      end1,
+                                      isSplit ? 'Morning Slot' : '',
+                                    ),
+                                    if (isSplit)
+                                      slot(2, start2, end2, 'Evening Slot'),
+                                  ],
+                                  'isBrakeShift': isSplit,
+                                });
+                                if (!ctx.mounted) return;
+                                if (failure != null) {
+                                  setSheet(() {
+                                    submitting = false;
+                                    error = failure;
+                                  });
+                                  return;
+                                }
+                                Navigator.of(ctx).pop(
+                                  AdminShiftDefinition(
+                                    id: 'custom-$stamp',
+                                    shiftType: code,
+                                    shiftName: name,
+                                    timeRange: range,
+                                    category: category,
+                                    isBrakeShift: isSplit,
+                                  ),
+                                );
+                              },
                         child: Text(
-                          'Create Shift',
+                          submitting
+                              ? 'Creating…'
+                              : isBrake
+                              ? 'Create Brake Shift'
+                              : 'Create Shift',
                           style: portalText(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
@@ -648,6 +782,108 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(BuildContext context) {
   );
 }
 
+Future<void> showMasterShiftsSheet(
+  BuildContext context, {
+  required List<AdminShiftDefinition> shifts,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(sheetContext).height * .84,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: PortalColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 8, 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: PortalColors.brandTint,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.settings_outlined,
+                      size: 20,
+                      color: PortalColors.brand,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Manage Master Shifts',
+                          style: portalText(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: PortalColors.heading,
+                          ),
+                        ),
+                        Text(
+                          '${shifts.length} configured shift templates',
+                          style: portalText(
+                            fontSize: 11,
+                            color: PortalColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close_rounded),
+                    color: PortalColors.muted,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: shifts.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No master shifts available',
+                        style: portalText(
+                          fontSize: 13,
+                          color: PortalColors.muted,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+                      itemCount: shifts.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 9),
+                      itemBuilder: (_, index) =>
+                          _MasterShiftTile(shift: shifts[index]),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 Future<Map<String, dynamic>?> showEditAssignmentSheet({
   required BuildContext context,
   required AdminShiftEmployeeItem item,
@@ -658,7 +894,9 @@ Future<Map<String, dynamic>?> showEditAssignmentSheet({
       ? item.shiftName
       : (shifts.isNotEmpty ? shifts.first.shiftName : 'General Day Shift');
   var selectedShiftCode = item.shiftCode;
-  var selectedTimeRange = item.timeRange == '-' ? '09:00 AM - 06:00 PM' : item.timeRange;
+  var selectedTimeRange = item.timeRange == '-'
+      ? '09:00 AM - 06:00 PM'
+      : item.timeRange;
   var isBrakeShift = item.isBrakeShift;
   var selectedWork = item.workAssignment;
   var selectedWeekOff = item.weekOffDay;
@@ -768,21 +1006,23 @@ Future<Map<String, dynamic>?> showEditAssignmentSheet({
                       subtitle: selectedTimeRange,
                       onTap: () async {
                         final picked =
-                            await showShiftSearchPickerSheet<AdminShiftDefinition>(
-                          context: ctx,
-                          title: 'Choose Shift',
-                          subtitle: 'Select shift schedule',
-                          icon: Icons.schedule_rounded,
-                          options: [
-                            for (final s in shifts)
-                              ShiftPickerOption(
-                                value: s,
-                                title: s.shiftName,
-                                subtitle: s.timeRange,
-                                badge: s.shiftType,
-                              ),
-                          ],
-                        );
+                            await showShiftSearchPickerSheet<
+                              AdminShiftDefinition
+                            >(
+                              context: ctx,
+                              title: 'Choose Shift',
+                              subtitle: 'Select shift schedule',
+                              icon: Icons.schedule_rounded,
+                              options: [
+                                for (final s in shifts)
+                                  ShiftPickerOption(
+                                    value: s,
+                                    title: s.shiftName,
+                                    subtitle: s.timeRange,
+                                    badge: s.shiftType,
+                                  ),
+                              ],
+                            );
                         if (picked != null) {
                           setSheet(() {
                             selectedShiftName = picked.shiftName;
@@ -1100,10 +1340,7 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(
-          label,
-          style: portalText(fontSize: 12, color: PortalColors.muted),
-        ),
+        Text(label, style: portalText(fontSize: 12, color: PortalColors.muted)),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
@@ -1119,6 +1356,307 @@ class _DetailRow extends StatelessWidget {
       ],
     );
   }
+}
+
+class _CreateShiftActionTile extends StatelessWidget {
+  const _CreateShiftActionTile({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xFFF8FAFC),
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          border: Border.all(color: PortalColors.border),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: portalText(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: PortalColors.heading,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: portalText(
+                      fontSize: 10.5,
+                      color: PortalColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: PortalColors.muted),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CreateSelectBox extends StatelessWidget {
+  const _CreateSelectBox({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _SheetLabel(label),
+      const SizedBox(height: 6),
+      Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF4F5F8),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: PortalColors.border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () async {
+            final picked = await showShiftSearchPickerSheet<String>(
+              context: context,
+              title: label,
+              subtitle: 'Select ${label.toLowerCase()}',
+              icon: label == 'Department'
+                  ? Icons.apartment_rounded
+                  : Icons.badge_outlined,
+              selectedValue: value,
+              options: [
+                for (final option in options)
+                  ShiftPickerOption(value: option, title: option),
+              ],
+            );
+            if (picked != null) onChanged(picked);
+          },
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: portalText(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: PortalColors.heading,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: PortalColors.muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _MasterShiftTile extends StatelessWidget {
+  const _MasterShiftTile({required this.shift});
+
+  final AdminShiftDefinition shift;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF8FAFC),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: PortalColors.border),
+    ),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: PortalColors.brandTint,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                shift.shiftType,
+                style: portalText(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: PortalColors.brand,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    shift.shiftName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: portalText(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: PortalColors.heading,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    shift.timeRange,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: portalText(
+                      fontSize: 10.5,
+                      color: PortalColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: shift.isBrakeShift
+                    ? const Color(0xFFDCFCE7)
+                    : PortalColors.brandTint,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              child: Text(
+                shift.isBrakeShift ? 'Brake' : shift.category,
+                style: portalText(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: shift.isBrakeShift
+                      ? const Color(0xFF047857)
+                      : PortalColors.brand,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Divider(height: 1),
+        ),
+        Row(
+          children: const [
+            Expanded(
+              child: _MasterShiftAction(
+                icon: Icons.visibility_outlined,
+                label: 'View',
+                color: PortalColors.brand,
+              ),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: _MasterShiftAction(
+                icon: Icons.edit_outlined,
+                label: 'Edit',
+                color: Color(0xFF059669),
+              ),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: _MasterShiftAction(
+                icon: Icons.delete_outline_rounded,
+                label: 'Delete',
+                color: Color(0xFFE11D48),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _MasterShiftAction extends StatelessWidget {
+  const _MasterShiftAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 34,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.09),
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: portalText(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SheetLabel extends StatelessWidget {
