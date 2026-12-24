@@ -104,33 +104,52 @@ class ShiftSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.black, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: PortalColors.brand.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Row(
         children: [
-          const Icon(Icons.search_rounded, size: 18, color: PortalColors.muted),
-          const SizedBox(width: 8),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: PortalColors.brandTint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: PortalColors.brand,
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: TextField(
               controller: controller,
               onChanged: onChanged,
               style: portalText(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
                 color: PortalColors.heading,
               ),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.zero,
-                hintText: 'Search employees...',
+                hintText: 'Search employee name or ID...',
                 hintStyle: portalText(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                   color: PortalColors.muted,
                 ),
@@ -144,10 +163,19 @@ class ShiftSearchField extends StatelessWidget {
                 onChanged('');
               },
               behavior: HitTestBehavior.opaque,
-              child: const Icon(
-                Icons.close_rounded,
-                size: 16,
-                color: PortalColors.muted,
+              child: Container(
+                width: 26,
+                height: 26,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF1F0F6),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 15,
+                  color: PortalColors.heading,
+                ),
               ),
             ),
         ],
@@ -239,8 +267,8 @@ class _FilterPill extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: active ? PortalColors.brandTint : Colors.white,
           borderRadius: BorderRadius.circular(999),
@@ -263,22 +291,24 @@ class _FilterPill extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: portalText(
-                  fontSize: 10.5,
+                  fontSize: 10,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                   color: active ? PortalColors.brand : PortalColors.heading,
                 ),
               ),
             ),
-            const SizedBox(width: 3),
-            GestureDetector(
-              onTap: onClear,
-              behavior: HitTestBehavior.opaque,
-              child: Icon(
-                Icons.close_rounded,
-                size: 13,
-                color: active ? PortalColors.brand : Colors.black,
+            if (active) ...[
+              const SizedBox(width: 3),
+              GestureDetector(
+                onTap: onClear,
+                behavior: HitTestBehavior.opaque,
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 12,
+                  color: PortalColors.brand,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -329,9 +359,9 @@ class ShiftKpiGrid extends StatelessWidget {
             onTap: onAssignedTap,
           ),
           _stat(
-            label: 'On Shift',
+            label: 'Unassigned',
             value: '${stats.onShiftToday}',
-            caption: 'Active Today',
+            caption: 'On Shift',
             icon: Icons.badge_outlined,
             color: const Color(0xFFBD5208),
           ),

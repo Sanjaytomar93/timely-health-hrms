@@ -68,15 +68,13 @@ class ShiftViewTabsAndPeriodBar extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.calendar_today_outlined,
-                size: 14,
-                color: PortalColors.heading,
-              ),
-              const SizedBox(width: 6),
               Expanded(
                 child: Row(
                   children: [
+                    _ArrowBtn(
+                      icon: Icons.chevron_left_rounded,
+                      onTap: onPrevPeriod,
+                    ),
                     Flexible(
                       child: Text(
                         periodLabel,
@@ -88,11 +86,6 @@ class ShiftViewTabsAndPeriodBar extends StatelessWidget {
                           color: PortalColors.heading,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    _ArrowBtn(
-                      icon: Icons.chevron_left_rounded,
-                      onTap: onPrevPeriod,
                     ),
                     _ArrowBtn(
                       icon: Icons.chevron_right_rounded,
@@ -185,7 +178,7 @@ class _ArrowBtn extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.all(2),
-        child: Icon(icon, size: 16, color: PortalColors.secondaryText),
+        child: Icon(icon, size: 22, color: PortalColors.heading),
       ),
     );
   }

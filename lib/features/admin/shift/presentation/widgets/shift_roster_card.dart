@@ -8,12 +8,12 @@ class ShiftRosterCard extends StatelessWidget {
     super.key,
     required this.item,
     required this.onEditTap,
-    required this.onMoreTap,
+    required this.onDeleteTap,
   });
 
   final AdminShiftEmployeeItem item;
   final VoidCallback onEditTap;
-  final VoidCallback onMoreTap;
+  final VoidCallback onDeleteTap;
 
   (Color bg, Color fg, IconData icon) _workStyle(String work) {
     final lower = work.trim().toLowerCase();
@@ -347,57 +347,23 @@ class ShiftRosterCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              Material(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(7),
-                child: InkWell(
-                  onTap: onEditTap,
-                  borderRadius: BorderRadius.circular(7),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4.5,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 12,
-                          color: PortalColors.heading,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          'Edit',
-                          style: portalText(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: PortalColors.heading,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              const SizedBox(width: 8),
+              _RosterActionIcon(
+                tooltip: 'Edit',
+                icon: Icons.edit_outlined,
+                color: PortalColors.brand,
+                background: const Color(0xFFF4F1FF),
+                border: const Color(0xFFDDD6FE),
+                onTap: onEditTap,
               ),
-              const SizedBox(width: 5),
-              Material(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(7),
-                child: InkWell(
-                  onTap: onMoreTap,
-                  borderRadius: BorderRadius.circular(7),
-                  child: const SizedBox(
-                    width: 25,
-                    height: 25,
-                    child: Icon(
-                      Icons.more_vert_rounded,
-                      size: 14,
-                      color: PortalColors.secondaryText,
-                    ),
-                  ),
-                ),
+              const SizedBox(width: 6),
+              _RosterActionIcon(
+                tooltip: 'Delete',
+                icon: Icons.delete_outline_rounded,
+                color: const Color(0xFFE11D48),
+                background: const Color(0xFFFFF1F2),
+                border: const Color(0xFFFECDD3),
+                onTap: onDeleteTap,
               ),
             ],
           ),
@@ -469,6 +435,47 @@ class _AttributePill extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _RosterActionIcon extends StatelessWidget {
+  const _RosterActionIcon({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.background,
+    required this.border,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final Color border;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(icon, size: 15, color: color),
+          ),
+        ),
       ),
     );
   }

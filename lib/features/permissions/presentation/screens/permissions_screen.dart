@@ -693,9 +693,7 @@ class _PermissionCard extends StatelessWidget {
             _DecisionFooter(
               label: decisionLabel,
               color: color,
-              timeRange: record.status == _PermissionStatus.approved
-                  ? record.timeRange
-                  : null,
+              timeRange: record.timeRange,
             ),
           ],
         ],

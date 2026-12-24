@@ -303,7 +303,7 @@ Future<T?> showShiftSearchPickerSheet<T>({
   );
 }
 
-enum ShiftCreateAction { regular, brake, master }
+enum ShiftCreateAction { regular, brake }
 
 Future<ShiftCreateAction?> showShiftCreateActionSheet(BuildContext context) {
   return showModalBottomSheet<ShiftCreateAction>(
@@ -363,15 +363,6 @@ Future<ShiftCreateAction?> showShiftCreateActionSheet(BuildContext context) {
               title: 'Create Brake Shift',
               subtitle: 'Morning and evening work slots',
               onTap: () => Navigator.pop(sheetContext, ShiftCreateAction.brake),
-            ),
-            const SizedBox(height: 8),
-            _CreateShiftActionTile(
-              icon: Icons.settings_outlined,
-              iconColor: const Color(0xFF64748B),
-              title: 'Manage Master Shifts',
-              subtitle: 'View configured shift templates',
-              onTap: () =>
-                  Navigator.pop(sheetContext, ShiftCreateAction.master),
             ),
           ],
         ),
@@ -785,6 +776,7 @@ Future<AdminShiftDefinition?> showCreateShiftSheet(
 Future<void> showMasterShiftsSheet(
   BuildContext context, {
   required List<AdminShiftDefinition> shifts,
+  Future<String?> Function(String id)? onDelete,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -873,8 +865,10 @@ Future<void> showMasterShiftsSheet(
                       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                       itemCount: shifts.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 9),
-                      itemBuilder: (_, index) =>
-                          _MasterShiftTile(shift: shifts[index]),
+                      itemBuilder: (_, index) => _MasterShiftTile(
+                        shift: shifts[index],
+                        onDelete: onDelete,
+                      ),
                     ),
             ),
           ],
@@ -1503,9 +1497,10 @@ class _CreateSelectBox extends StatelessWidget {
 }
 
 class _MasterShiftTile extends StatelessWidget {
-  const _MasterShiftTile({required this.shift});
+  const _MasterShiftTile({required this.shift, this.onDelete});
 
   final AdminShiftDefinition shift;
+  final Future<String?> Function(String id)? onDelete;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1591,28 +1586,41 @@ class _MasterShiftTile extends StatelessWidget {
           child: Divider(height: 1),
         ),
         Row(
-          children: const [
-            Expanded(
+          children: [
+            const Expanded(
               child: _MasterShiftAction(
                 icon: Icons.visibility_outlined,
                 label: 'View',
                 color: PortalColors.brand,
               ),
             ),
-            SizedBox(width: 8),
-            Expanded(
+            const SizedBox(width: 8),
+            const Expanded(
               child: _MasterShiftAction(
                 icon: Icons.edit_outlined,
                 label: 'Edit',
                 color: Color(0xFF059669),
               ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: _MasterShiftAction(
                 icon: Icons.delete_outline_rounded,
                 label: 'Delete',
-                color: Color(0xFFE11D48),
+                color: const Color(0xFFE11D48),
+                onTap: onDelete == null || shift.id.isEmpty
+                    ? null
+                    : () async {
+                        final error = await onDelete!(shift.id);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(error ?? 'Shift deleted'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        if (error == null) Navigator.pop(context);
+                      },
               ),
             ),
           ],
@@ -1627,34 +1635,39 @@ class _MasterShiftAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.color,
+    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: 34,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.09),
+  Widget build(BuildContext context) => Material(
+    color: color.withValues(alpha: 0.09),
+    borderRadius: BorderRadius.circular(9),
+    child: InkWell(
+      onTap: onTap,
       borderRadius: BorderRadius.circular(9),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, size: 15, color: color),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: portalText(
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            color: color,
-          ),
+      child: SizedBox(
+        height: 34,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: portalText(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }

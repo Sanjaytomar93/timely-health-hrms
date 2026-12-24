@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:timelay_health/features/admin/shift/data/repositories_impl/admin_shift_repository_impl.dart';
 import 'package:timelay_health/features/admin/shift/domain/failures/admin_shift_failure.dart';
@@ -30,7 +32,10 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
     try {
       final repo = _repository;
       var ui = repo is AdminShiftRepositoryImpl
-          ? await repo.getAssignments(targetMonth: _activeMonth)
+          ? await repo.getAssignments(
+              targetMonth: _activeMonth,
+              preferCache: isRefresh,
+            )
           : await repo.getAssignments();
       ui = ui.resolveForPeriod(
         targetMonth: _activeMonth,
@@ -38,6 +43,11 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
       );
       if (isClosed) return;
       emit(AdminShiftLoaded(ui: ui));
+      if (isRefresh &&
+          repo is AdminShiftRepositoryImpl &&
+          repo.hasSupportCache) {
+        _refreshSupportInBackground(repo);
+      }
       _hydrateRemainingWeekOffs(month: _activeMonth, week: _activeWeek);
     } catch (e) {
       if (isClosed) return;
@@ -46,6 +56,25 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
           : 'Failed to load shift assignments. Please try again.';
       emit(AdminShiftFailureState(ui: state.ui, message: msg));
     }
+  }
+
+  Future<void> _refreshSupportInBackground(AdminShiftRepositoryImpl repo) async {
+    try {
+      final ui = await repo.refreshSupport(
+        raw: state.ui.rawJson,
+        targetMonth: _activeMonth,
+      );
+      if (isClosed) return;
+      emit(
+        AdminShiftLoaded(
+          ui: ui.resolveForPeriod(
+            targetMonth: _activeMonth,
+            targetWeek: _activeWeek,
+          ),
+        ),
+      );
+      _hydrateRemainingWeekOffs(month: _activeMonth, week: _activeWeek);
+    } catch (_) {}
   }
 
   void selectPeriod({required DateTime targetMonth, int? targetWeek}) {
@@ -254,6 +283,22 @@ class AdminShiftCubit extends Cubit<AdminShiftState> {
     );
 
     _emitUpdated(ui: ui, records: records);
+  }
+
+  Future<String?> deleteShift(String id) async {
+    try {
+      await _repository.deleteShift(id);
+    } catch (e) {
+      return e is AdminShiftFailure ? e.message : 'Unable to delete shift.';
+    }
+    if (!isClosed) {
+      await load(
+        isRefresh: true,
+        targetMonth: _activeMonth,
+        targetWeek: _activeWeek,
+      );
+    }
+    return null;
   }
 
   Future<String?> createShift(Map<String, dynamic> payload) async {

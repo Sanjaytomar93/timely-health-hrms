@@ -25,6 +25,9 @@ class _FakeAdminShiftRepository implements AdminShiftRepository {
   Future<void> createShift(Map<String, dynamic> payload) async {}
 
   @override
+  Future<void> deleteShift(String id) async {}
+
+  @override
   Future<void> assignShift(Map<String, dynamic> payload) async {
     assigned.add(payload);
   }
@@ -270,7 +273,7 @@ void main() {
                   ShiftRosterCard(
                     item: item,
                     onEditTap: () {},
-                    onMoreTap: () {},
+                    onDeleteTap: () {},
                   ),
                   const SizedBox(height: 8),
                 ],

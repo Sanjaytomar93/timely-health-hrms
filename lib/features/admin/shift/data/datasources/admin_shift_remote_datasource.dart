@@ -30,6 +30,12 @@ class AdminShiftRemoteDataSource {
         'Unable to create shift.',
       );
 
+  Future<void> deleteShift(String id) => _delete(
+        AdminShiftEndpoints.master(id),
+        'Could not delete shift. Please check your internet connection.',
+        'Unable to delete shift.',
+      );
+
   Future<void> _post(
     String endpoint,
     Map<String, dynamic> payload,
@@ -52,6 +58,39 @@ class AdminShiftRemoteDataSource {
     final decoded = body.isEmpty ? null : _decodeResponse(body);
     if (response.statusCode < 200 || response.statusCode >= 300 ||
         decoded?['success'] == false || decoded?['error'] != null && decoded?['error'] != false) {
+      final message = decoded?['message'] ?? decoded?['error'];
+      throw AdminShiftFailure(
+        message is String && message.trim().isNotEmpty
+            ? message.trim()
+            : fallbackError,
+      );
+    }
+  }
+
+  Future<void> _delete(
+    String endpoint,
+    String networkError,
+    String fallbackError,
+  ) async {
+    late final http.Response response;
+    try {
+      response = await _client
+          .delete(
+            Uri.parse(endpoint),
+            headers: const {'Content-Type': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw AdminShiftFailure(networkError);
+    }
+
+    if (response.statusCode == 204) return;
+    final body = response.body.trim();
+    final decoded = body.isEmpty ? null : _decodeResponse(body);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded?['success'] == false ||
+        decoded?['error'] != null && decoded?['error'] != false) {
       final message = decoded?['message'] ?? decoded?['error'];
       throw AdminShiftFailure(
         message is String && message.trim().isNotEmpty

@@ -101,12 +101,19 @@ class _AdminShiftManagementScreenState
     }
     if (!_scrollController.hasClients || _isLoadingMore) return;
     final pos = _scrollController.position;
-    if (pos.pixels < pos.maxScrollExtent - 220) return;
+    if (pos.maxScrollExtent > 0 && pos.pixels < pos.maxScrollExtent - 220) {
+      return;
+    }
+    _loadMoreRoster();
+  }
+
+  void _loadMoreRoster() {
+    if (_isLoadingMore) return;
     final total = _filteredRecords(_cubit.state.ui.records).length;
     if (_visibleCount >= total) return;
 
     setState(() => _isLoadingMore = true);
-    Future.delayed(const Duration(milliseconds: 220), () {
+    Future.delayed(const Duration(milliseconds: 450), () {
       if (!mounted) return;
       setState(() {
         _visibleCount = (_visibleCount + _pageSize).clamp(0, total);
@@ -402,17 +409,9 @@ class _AdminShiftManagementScreenState
     );
   }
 
-  Future<void> _handleCreateShift(AdminShiftUi ui) async {
+  Future<void> _handleCreateShift() async {
     final action = await showShiftCreateActionSheet(context);
     if (action == null || !mounted) return;
-
-    if (action == ShiftCreateAction.master) {
-      await showMasterShiftsSheet(
-        context,
-        shifts: ui.masterShifts.isNotEmpty ? ui.masterShifts : ui.availableShifts,
-      );
-      return;
-    }
 
     final created = await showCreateShiftSheet(
       context,
@@ -457,6 +456,75 @@ class _AdminShiftManagementScreenState
     AdminShiftUi ui,
   ) async {
     await _openQuickAssignment(ui, employee: item);
+  }
+
+  Future<void> _handleDeleteEmployee(
+    AdminShiftEmployeeItem item,
+    AdminShiftUi ui,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          'Remove shift?',
+          style: portalText(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: PortalColors.heading,
+          ),
+        ),
+        content: Text(
+          '${item.name} shift assignment will be removed.',
+          style: portalText(fontSize: 13, color: PortalColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(
+              'Cancel',
+              style: portalText(
+                fontWeight: FontWeight.w700,
+                color: PortalColors.muted,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(
+              'Delete',
+              style: portalText(
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFFE11D48),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final type = item.shiftCode.replaceFirst('Shift ', '').trim();
+    final shift = ui.masterShifts
+        .where((s) => s.shiftType == type && s.id.isNotEmpty)
+        .firstOrNull;
+    if (shift == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Shift id not found'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final error = await _cubit.deleteShift(shift.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? 'Shift deleted'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -583,7 +651,7 @@ class _AdminShiftManagementScreenState
                         children: [
                           ShiftActionHeaderButtons(
                             onAssignTap: () => _openQuickAssignment(ui),
-                            onCreateTap: () => _handleCreateShift(ui),
+                            onCreateTap: _handleCreateShift,
                           ),
                           const SizedBox(height: 10),
                           ShiftKpiGrid(
@@ -740,37 +808,18 @@ class _AdminShiftManagementScreenState
                                   item: item,
                                   onEditTap: () =>
                                       _handleEditEmployee(item, ui),
-                                  onMoreTap: () =>
-                                      showEmployeeScheduleDetailSheet(
-                                        context: context,
-                                        item: item,
-                                        onEdit: () =>
-                                            _handleEditEmployee(item, ui),
-                                        onUnassign: () {
-                                          _cubit.unassignEmployee(item.id);
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'Removed shift for ${item.name}',
-                                              ),
-                                              behavior:
-                                                  SnackBarBehavior.floating,
-                                            ),
-                                          );
-                                        },
-                                      ),
+                                  onDeleteTap: () =>
+                                      _handleDeleteEmployee(item, ui),
                                 ),
                               const SizedBox(height: 10),
                             ],
-                              if (shown.length < list.length)
+                              if (_isLoadingMore)
                                 const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  padding: EdgeInsets.symmetric(vertical: 14),
                                   child: Center(
                                     child: SizedBox(
-                                      width: 20,
-                                      height: 20,
+                                      width: 22,
+                                      height: 22,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: PortalColors.brand,

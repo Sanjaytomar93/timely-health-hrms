@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:timelay_health/core/theme/portal_colors.dart';
 import 'package:timelay_health/core/theme/portal_text.dart';
 import 'package:timelay_health/features/admin/shift/presentation/models/admin_shift_model.dart';
 
@@ -91,16 +92,12 @@ class ShiftOverviewCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1E1B4B), Color(0xFF0F172A)],
-        ),
+        color: PortalColors.brand,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF312E81)),
+        border: Border.all(color: PortalColors.brand),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1E1B4B).withValues(alpha: 0.28),
+            color: PortalColors.brand.withValues(alpha: 0.28),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),

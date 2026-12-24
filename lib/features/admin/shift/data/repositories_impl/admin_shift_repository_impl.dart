@@ -41,6 +41,13 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
   final RosterRemoteDataSource _rosterRemote;
   Map<String, List<WorkAssignment>> _workSchedules = const {};
   List<AdminShiftDefinition>? _masterShifts = const [];
+  Map<String, Map<String, dynamic>>? _employeeCache;
+  List<String>? _locationCache;
+  MonthWeekOffSnapshot? _weekOffCache;
+  String? _weekOffCacheMonth;
+  List<String>? _workTypeCache;
+
+  bool get hasSupportCache => _employeeCache != null;
 
   static String monthKeyFor(DateTime month) =>
       '${month.year}-${month.month.toString().padLeft(2, '0')}';
@@ -228,6 +235,9 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
   Future<void> createShift(Map<String, dynamic> payload) =>
       _remote.createShift(payload);
 
+  @override
+  Future<void> deleteShift(String id) => _remote.deleteShift(id);
+
   Future<List<String>> _getWorkTypes() async {
     try {
       final response = await _remote.getWorkspaceData();
@@ -305,9 +315,26 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
   }
 
   @override
-  Future<AdminShiftUi> getAssignments({DateTime? targetMonth}) async {
+  Future<AdminShiftUi> getAssignments({
+    DateTime? targetMonth,
+    bool preferCache = false,
+  }) async {
     final activeMonth = targetMonth ?? DateTime.now();
     final monthKey = monthKeyFor(activeMonth);
+    if (preferCache &&
+        _employeeCache != null &&
+        _weekOffCacheMonth == monthKey) {
+      final raw = await _remote.getAssignments();
+      return _buildUi(
+        raw: raw,
+        empMap: Map<String, Map<String, dynamic>>.from(_employeeCache!),
+        locations: _locationCache ?? const [],
+        bulk: _weekOffCache ?? const MonthWeekOffSnapshot(),
+        workTypes: _workTypeCache ?? const [],
+        activeMonth: activeMonth,
+      );
+    }
+
     final results = await Future.wait([
       _remote.getAssignments(),
       _getEmployeeMap(),
@@ -321,11 +348,69 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
     );
     final locations = results[2] as List<String>;
     final bulk = results[3] as MonthWeekOffSnapshot;
+    final workTypes = results[4] as List<String>;
+    _employeeCache = empMap;
+    _locationCache = locations;
+    _weekOffCache = bulk;
+    _weekOffCacheMonth = monthKey;
+    _workTypeCache = workTypes;
 
+    return _buildUi(
+      raw: raw,
+      empMap: empMap,
+      locations: locations,
+      bulk: bulk,
+      workTypes: workTypes,
+      activeMonth: activeMonth,
+    );
+  }
+
+  Future<AdminShiftUi> refreshSupport({
+    required Map<String, dynamic> raw,
+    required DateTime targetMonth,
+  }) async {
+    final monthKey = monthKeyFor(targetMonth);
+    final results = await Future.wait([
+      _getEmployeeMap(),
+      _getLocationNames(),
+      _fetchBulkPayrollWeekOffs(targetMonth),
+      _getWorkTypes(),
+    ]);
+    final empMap = Map<String, Map<String, dynamic>>.from(
+      results[0] as Map<String, Map<String, dynamic>>,
+    );
+    final locations = results[1] as List<String>;
+    final bulk = results[2] as MonthWeekOffSnapshot;
+    final workTypes = results[3] as List<String>;
+    _employeeCache = empMap;
+    _locationCache = locations;
+    _weekOffCache = bulk;
+    _weekOffCacheMonth = monthKey;
+    _workTypeCache = workTypes;
+    return _buildUi(
+      raw: raw,
+      empMap: empMap,
+      locations: locations,
+      bulk: bulk,
+      workTypes: workTypes,
+      activeMonth: targetMonth,
+    );
+  }
+
+  AdminShiftUi _buildUi({
+    required Map<String, dynamic> raw,
+    required Map<String, Map<String, dynamic>> empMap,
+    required List<String> locations,
+    required MonthWeekOffSnapshot bulk,
+    required List<String> workTypes,
+    required DateTime activeMonth,
+  }) {
+    final monthKey = monthKeyFor(activeMonth);
+    final mergedEmployees = Map<String, Map<String, dynamic>>.from(empMap);
     for (final entry in bulk.employeesById.entries) {
-      final prev = empMap[entry.key];
+      final prev = mergedEmployees[entry.key];
       if (prev == null) {
-        empMap[entry.key] = entry.value;
+        mergedEmployees[entry.key] = entry.value;
       } else {
         final merged = Map<String, dynamic>.from(entry.value);
         prev.forEach((k, v) {
@@ -333,16 +418,15 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
             merged[k] = v;
           }
         });
-        empMap[entry.key] = merged;
+        mergedEmployees[entry.key] = merged;
       }
     }
 
-    var datesByEmp = Map<String, List<String>>.from(bulk.weekOffDatesByEmp);
-    var daysByEmp = Map<String, String>.from(bulk.weekOffDaysByEmp);
-
-    var ui = AdminShiftUi.fromJson(
+    final datesByEmp = Map<String, List<String>>.from(bulk.weekOffDatesByEmp);
+    final daysByEmp = Map<String, String>.from(bulk.weekOffDaysByEmp);
+    final ui = AdminShiftUi.fromJson(
       raw,
-      employeeMap: empMap,
+      employeeMap: mergedEmployees,
       extraLocations: locations,
       weekOffDatesByMonth: {monthKey: datesByEmp},
       weekOffDaysByEmployee: daysByEmp,
@@ -350,43 +434,6 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
       targetMonth: activeMonth,
     );
 
-    // If bulk-payroll missed week-offs for the first visible batch of staff,
-    // fetch `/api/shifts/my-week-off` for up to the first 10 missing records
-    // immediately so Roster & Calendar cards show W/O without delay.
-    final missingFirstPage = ui.records
-        .where(
-          (r) =>
-              r.employeeId.trim().isNotEmpty &&
-              r.weekOffDay.isEmpty &&
-              r.weekOffMonthDays.isEmpty,
-        )
-        .map((r) => r.employeeId)
-        .take(10)
-        .toList();
-
-    if (missingFirstPage.isNotEmpty) {
-      final firstPageOffs = await fetchEmployeeWeekOffs(
-        employeeIds: missingFirstPage,
-        month: activeMonth,
-      );
-      if (firstPageOffs.weekOffDatesByEmp.isNotEmpty ||
-          firstPageOffs.weekOffDaysByEmp.isNotEmpty) {
-        datesByEmp = {...datesByEmp, ...firstPageOffs.weekOffDatesByEmp};
-        daysByEmp = {...daysByEmp, ...firstPageOffs.weekOffDaysByEmp};
-        ui = AdminShiftUi.fromJson(
-          raw,
-          employeeMap: empMap,
-          extraLocations: locations,
-          weekOffDatesByMonth: {monthKey: datesByEmp},
-          weekOffDaysByEmployee: daysByEmp,
-          workSchedulesByEmployee: _workSchedules,
-          targetMonth: activeMonth,
-        );
-      }
-    }
-
-    // Cache derived weekOffDay strings back into weekOffDaysByEmployee so
-    // period switches immediately retain known week-off patterns.
     final enrichedDaysByEmp = Map<String, String>.from(daysByEmp);
     for (final rec in ui.records) {
       final lower = rec.employeeId.trim().toLowerCase();
@@ -399,7 +446,7 @@ class AdminShiftRepositoryImpl implements AdminShiftRepository {
 
     return ui.copyWith(
       weekOffDaysByEmployee: enrichedDaysByEmp,
-      workTypes: results[4] as List<String>,
+      workTypes: workTypes,
       masterShifts: _masterShifts ?? const [],
     ).resolveForPeriod(targetMonth: activeMonth);
   }
